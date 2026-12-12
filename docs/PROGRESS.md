@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **667 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **698 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -67,8 +67,9 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-05 | Separation (itarish) porti; `sight` yarmi | ✅ logic (B-01) | 41 test; `//` va `/` farqi + chegara | `docs/verification/P1-05.md` |
 | P1-06 | `World` porti: tile geometriyasi | ✅ logic (B-01) | 23 test, 10 000 tile; **umumiy `solids` xatosi** | `docs/verification/P1-06.md` |
 | P1-07 | `has_line_of_sight`; `sight` to‘liq | ✅ logic (B-01) | 63 test; chegarasiz yurish **osilib qoladi** | `docs/verification/P1-07.md` |
+| P1-08 | `enemy` (6 holat, telegraph, patrul) | ✅ logic (B-01) | 31 test; 12 mutant | `docs/verification/P1-08.md` |
 
-**Har bir qator:** `python -m pytest` → **667 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
+**Har bir qator:** `python -m pytest` → **698 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
