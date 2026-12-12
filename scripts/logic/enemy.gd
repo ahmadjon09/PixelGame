@@ -40,7 +40,7 @@ const IDLE_TICKS_BEFORE_PATROL: int = 60
 ## The player's melee reach: an enemy outranging it can never be traded with.
 const PLAYER_REACH_MILLI: int = 20 * MILLI
 
-var profile: EnemyProfile
+var enemy_profile: EnemyProfile
 var body_pos: Vector2i
 var body_radius: int
 var body_id: int
@@ -71,7 +71,7 @@ func _init(
 		p_body_id: int,
 		p_radius: int = 5 * MILLI
 	) -> void:
-	profile = p_profile
+	enemy_profile = p_profile
 	body_pos = p_pos
 	body_id = p_body_id
 	body_radius = p_radius
@@ -91,14 +91,14 @@ func _init(
 static func spawn(profile_id: String, pos: Vector2i, p_body_id: int) -> Enemy:
 	if p_body_id <= 0:
 		push_error("enemy body_id must be a positive, player-distinct id")
-	return Enemy.new(profile(profile_id), pos, p_body_id)
+	return Enemy.new(profile_for(profile_id), pos, p_body_id)
 
 
 ## The three Island 1 enemies. Numbers are placeholders, not tuned.
 ##
 ## Ranges are in **tiles** converted with TILE_MILLI so they read against the 16x16 grid.
 ## Speeds are *milli per tick* (already divided by 60).
-static func profile(profile_id: String) -> EnemyProfile:
+static func profile_for(profile_id: String) -> EnemyProfile:
 	if profile_id == "slime":
 		return EnemyProfile.new(
 			"slime",
@@ -172,7 +172,7 @@ func tick(player_pos: Vector2i, world: World = null) -> Array[String]:
 	var dy: int = player_pos.y - body_pos.y
 	var distance_sq: int = dx * dx + dy * dy
 
-	var can_see: bool = distance_sq <= profile.sight_milli * profile.sight_milli
+	var can_see: bool = distance_sq <= enemy_profile.sight_milli * enemy_profile.sight_milli
 	if can_see and world != null:
 		can_see = Sight.has_line_of_sight(world, body_pos, player_pos)
 
@@ -191,20 +191,20 @@ func tick(player_pos: Vector2i, world: World = null) -> Array[String]:
 
 	elif state == AiState.CHASE:
 		last_known = player_pos
-		if distance_sq <= profile.attack_range_milli * profile.attack_range_milli:
+		if distance_sq <= enemy_profile.attack_range_milli * enemy_profile.attack_range_milli:
 			_enter(AiState.ATTACK)
 			# A telegraph is created *now*; damage only after it completes.
-			telegraph_ticks_left = profile.telegraph_ticks
-			telegraph_damage = profile.damage
+			telegraph_ticks_left = enemy_profile.telegraph_ticks
+			telegraph_damage = enemy_profile.damage
 			telegraphing = true
 			events.append("enemy_winding_up")
 		else:
-			var step: int = profile.chase_speed_milli
+			var step: int = enemy_profile.chase_speed_milli
 			if step <= 0:
 				step = 1
 			var move := Vector2i(_clamp(dx, step), _clamp(dy, step))
 			body_pos = Vector2i(body_pos.x + move.x, body_pos.y + move.y)
-			var lost: bool = distance_sq > (profile.sight_milli * 2) * (profile.sight_milli * 2)
+			var lost: bool = distance_sq > (enemy_profile.sight_milli * 2) * (enemy_profile.sight_milli * 2)
 			if not lost and world != null:
 				lost = not Sight.has_line_of_sight(world, body_pos, player_pos)
 			if lost:
@@ -221,11 +221,11 @@ func tick(player_pos: Vector2i, world: World = null) -> Array[String]:
 			events.append("enemy_attack_lands")
 			telegraphing = false
 			_enter(AiState.RECOVER)
-			cooldown = profile.attack_cooldown_ticks
+			cooldown = enemy_profile.attack_cooldown_ticks
 
 	elif state == AiState.RECOVER:
-		if state_ticks >= profile.recover_ticks:
-			var in_sight: bool = distance_sq <= profile.sight_milli * profile.sight_milli
+		if state_ticks >= enemy_profile.recover_ticks:
+			var in_sight: bool = distance_sq <= enemy_profile.sight_milli * enemy_profile.sight_milli
 			_enter(AiState.CHASE if in_sight else AiState.IDLE)
 
 	return events
@@ -237,7 +237,7 @@ func patrol_route() -> Array[Vector2i]:
 	if not has_spawn_pos:
 		origin = body_pos
 	var route: Array[Vector2i] = []
-	for offset in profile.patrol:
+	for offset in enemy_profile.patrol:
 		route.append(Vector2i(origin.x + offset.x, origin.y + offset.y))
 	return route
 
@@ -281,7 +281,7 @@ func _walk_patrol(world: World = null) -> Array[String]:
 	var target: Vector2i = route[patrol_index % route.size()]
 	var ox: int = target.x - body_pos.x
 	var oy: int = target.y - body_pos.y
-	var step: int = profile.chase_speed_milli
+	var step: int = enemy_profile.chase_speed_milli
 	if step == 0:
 		step = 1
 
@@ -317,7 +317,7 @@ func _enter(p_state: AiState) -> void:
 
 func to_dict() -> Dictionary:
 	return {
-		"profile": profile.id,
+		"profile": enemy_profile.id,
 		"state": STATE_NAMES[state],
 		"cooldown": cooldown,
 		"telegraphing": telegraphing,

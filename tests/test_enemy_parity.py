@@ -177,7 +177,7 @@ def test_gd_wall_breaks_aggro_when_a_world_is_supplied(gd) -> None:
     player = Vector2i(5 * TILE_MILLI + TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2)
 
     delta = (player.x - enemy.body_pos.x, player.y - enemy.body_pos.y)
-    assert delta[0] ** 2 + delta[1] ** 2 < enemy.profile.sight_milli**2, (
+    assert delta[0] ** 2 + delta[1] ** 2 < enemy.enemy_profile.sight_milli**2, (
         "test setup error: the player must be inside the sight radius"
     )
     enemy.tick(player, world)
@@ -236,14 +236,14 @@ def test_gd_spawn_rejects_a_non_player_distinct_body_id(gd) -> None:
 
 def test_gd_unknown_profile_is_reported_not_silently_defaulted(gd) -> None:
     gd_subset.clear_errors()
-    profile = gd["Enemy"].profile(_s("dragon"))
+    profile = gd["Enemy"].profile_for(_s("dragon"))
     assert any("unknown enemy profile" in message for message in gd_subset.errors())
     assert str(profile.id) == "invalid"
 
 
 def test_gd_profiles_match_the_reference_numbers(gd) -> None:
     for profile_id, py_profile in PY_PROFILES.items():
-        profile = gd["Enemy"].profile(_s(profile_id))
+        profile = gd["Enemy"].profile_for(_s(profile_id))
         assert str(profile.id) == py_profile.id
         assert profile.sight_milli == py_profile.sight_milli
         assert profile.attack_range_milli == py_profile.attack_range_milli
