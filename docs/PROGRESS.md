@@ -24,6 +24,18 @@ headless runner, input/layer config, CI workflow — 72 test, 4 scenariy.
 **Phase 0 gate (to‘liq):** repo README/LICENSE/.gitignore bilan ✅ · Drive struktura ✅ · loyiha ochiladi va ishlaydi ⏸ B-01 ·
 Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 
+## Fallback logic layer (merged — engine-independent, tested)
+
+| P1-01 | Player movement + animation state (logic) | ✅ logic | math, facing, clips tested | PR #8, `docs/verification/P1-01.md` |
+| P3-01 | Health / stamina / i-frames / death (logic) | ✅ logic | exploit guards tested | PR #9, `docs/verification/P3-01.md` |
+| P3-02 | Inventory: stacking, atomic adds, validated saves | ✅ logic | 12 tests | PR #10, `docs/verification/P3-02.md` |
+| P4-01 | Combat: melee timeline, arc, telegraphs | ✅ logic | 6 headless scenarios | PR #11, `docs/verification/P4-01.md` |
+| P5-01 | Dialogue engine + Saro & Mira trees | ✅ logic | BUG-006 fixed | PR #12, `docs/verification/P5-01.md` |
+| P7-01 | Enemy AI state machine, fairness rule | ✅ logic | parametric fairness test | PR #13, `docs/verification/P7-01.md` |
+| P7-02 | Line of sight, separation, unit fix | ✅ logic | BUG-007 fixed | PR #14, `docs/verification/P7-02.md` |
+
+**Har bir qator:** `python -m pytest -q` → 160 passed. Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03).
+
 ## Keyingi fazalar
 
 | Faza | Nomi | Holat |
