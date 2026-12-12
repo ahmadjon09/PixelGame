@@ -15,6 +15,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
+from .boss import BossFight
 from .combat import Combatant
 from .content import ItemDatabase
 from .enemy import AiState, Enemy
@@ -72,6 +73,8 @@ class Encounter:
     rng: random.Random | None = None
     #: Set False for encounters that should not pay loot (boss arenas, tutorials).
     award_loot: bool = True
+    #: The Forest Guardian, when this encounter is a boss fight.
+    boss: BossFight | None = None
     #: Items lying on the ground. Drops land here; only a successful pickup leaves.
     pickups: list[Pickup] = field(default_factory=list)
     #: Live pickups the player's inventory could not take, kept for the UI to show.
@@ -82,8 +85,10 @@ class Encounter:
     _death_seen: set[int] = field(default_factory=set)
 
     def __post_init__(self) -> None:
-        if not self.enemies:
-            raise EncounterError("an encounter needs at least one enemy")
+        if not self.enemies and self.boss is None:
+            raise EncounterError(
+                "an encounter needs at least one enemy or a boss"
+            )
         for enemy in self.enemies:
             if enemy.body.body_id == self.player.body_id:
                 raise EncounterError(
@@ -116,6 +121,9 @@ class Encounter:
 
         self.player.vitals.tick()
 
+        if self.boss is not None:
+            frame_events.extend(self._step_boss(world))
+
         for enemy in self.enemies:
             if not enemy.body.vitals.alive:
                 # A body killed outside this loop (a melee swing) still emits the
@@ -141,6 +149,52 @@ class Encounter:
         frame_events.extend(self._collect_pickups())
         self.events.extend(frame_events)
         return frame_events
+
+    def _step_boss(self, world: World | None) -> list[str]:
+        """Advance the boss and let its landed patterns hit the player.
+
+        The boss used to emit ``boss_attack_slam`` and nothing else - the same
+        dead end enemy attacks had before this loop existed. Boss damage now goes
+        through exactly the same ``Vitals.take_damage`` path, so i-frames, death
+        and the "damage ignored" events behave identically.
+
+        The damage is read from the telegraph *before* ticking, because
+        ``BossFight.tick`` clears both the telegraph and ``active_pattern`` on the
+        tick the attack lands. Reading afterwards silently yields nothing, which
+        would look exactly like a boss that never hurts anyone.
+        """
+        boss = self.boss
+        if boss is None:
+            return []
+        pending_damage = boss.telegraph.damage if boss.telegraph is not None else 0
+        events = boss.tick(self.player.pos)
+
+        landed = [e for e in events if e.startswith("boss_attack_")]
+        if not landed:
+            return events
+        if pending_damage <= 0:
+            # A landed pattern with no readable damage means the boss module
+            # changed shape; failing loudly beats shipping a harmless boss.
+            raise EncounterError(
+                "a boss attack landed but its telegraph carried no damage; "
+                "boss damage must be read from the telegraph before tick()"
+            )
+
+        lost = self.player.vitals.take_damage(pending_damage)
+        events.extend(self.player.vitals.events)
+        self.hits.append(
+            EnemyHit(
+                enemy="forest_guardian",
+                damage=pending_damage,
+                health_lost=lost,
+                player_health=self.player.vitals.health,
+            )
+        )
+        if lost > 0:
+            events.append("player_damaged")
+        if not self.player.vitals.alive:
+            events.append("player_died")
+        return events
 
     def _award_loot(self, enemy: Enemy) -> list[str]:
         """Roll the enemy's table once, at its body position.
