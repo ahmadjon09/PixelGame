@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 #: Actions the simulation understands. Kept tiny on purpose; unknown actions
 #: are a data error, not a silent no-op.
 KNOWN_ACTIONS: frozenset[str] = frozenset(
-    {"interact", "attack", "dash", "inventory", "pause"}
+    {"interact", "attack", "dash", "inventory", "pause", "sprint"}
 )
 
 
