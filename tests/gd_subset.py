@@ -59,7 +59,14 @@ _IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 #: unimplemented call must raise `NameError` rather than quietly return `None`.
 _ERRORS: list[str] = []
 
-class _Vector2i:
+class _Vec2iMeta(type):
+    """`Vector2i(1, 2)` is a constructor, so the class is callable directly."""
+
+    def __call__(cls, x: int = 0, y: int = 0) -> "_Vector2i":  # noqa: N805
+        return type.__call__(cls, x, y)
+
+
+class _Vector2i(metaclass=_Vec2iMeta):
     """`Vector2i` from the engine: two ints, `.x` and `.y`.
 
     The port uses it for direction vectors because it is the type the engine's node API
@@ -82,6 +89,16 @@ class _Vector2i:
     def __repr__(self) -> str:
         return f"Vector2i({self.x}, {self.y})"
 
+    def __iter__(self):
+        return iter((self.x, self.y))
+
+
+def _wrap_string(value: object) -> object:
+    """Wrap a plain `str` so `String` methods exist on it."""
+    if isinstance(value, str) and not isinstance(value, _GdStringBase):
+        return _GdStringBase(value)
+    return value
+
 
 class _GdArray(list):
     """A GDScript `Array`: a list with the engine's method names.
@@ -89,7 +106,17 @@ class _GdArray(list):
     `has`, `size`, `append`, `is_empty` are what the ports call. Python's `in`, `len` and
     `append` are *not* silently substituted: the port must be written in GDScript, so the
     translator provides the GDScript spelling and nothing else.
+
+    Strings are wrapped on the way in and out, so `rows[0].length()` works on an array of
+    `String` the same way it does on the engine.
     """
+
+    def __init__(self, values=()) -> None:
+        super().__init__(_wrap_string(v) for v in values)
+
+    def __getitem__(self, index):
+        value = list.__getitem__(self, index)
+        return _wrap_string(value) if isinstance(value, str) else value
 
     def has(self, value: object) -> bool:
         return value in self
@@ -107,10 +134,88 @@ class _GdArray(list):
         list.append(self, value)
 
 
+class _GdDictionary(dict):
+    """A GDScript `Dictionary`: a dict with the engine's method names."""
+
+    def has(self, key: object) -> bool:
+        return key in self
+
+    def size(self) -> int:
+        return len(self)
+
+    def is_empty(self) -> bool:
+        return not self
+
+    def keys(self):  # type: ignore[override]
+        return list(super().keys())
+
+    def values(self):  # type: ignore[override]
+        return list(super().values())
+
+
+class _GdStringBase(str):
+    """A GDScript `String`: a str with the engine's method names.
+
+    Only the methods the ports actually call are provided, and nothing else: a port using
+    a Python str method would be using something GDScript does not have, and that must
+    fail here rather than on the engine.
+    """
+
+    def length(self) -> int:
+        return len(self)
+
+    def substr(self, from_: int, length: int = -1) -> "_GdString":
+        piece = self[from_:] if length < 0 else self[from_:from_ + length]
+        return _GdStringBase(piece)
+
+    def contains(self, needle: str) -> bool:
+        return str(needle) in self
+
+    def is_empty(self) -> bool:
+        return not self
+
+    def __mod__(self, args: object) -> "_GdStringBase":
+        """GDScript's format operator: `"%d,%d" % [a, b]` or `"%d" % a`."""
+        values = list(args) if isinstance(args, (list, tuple)) else [args]
+        return _GdStringBase(str(self) % tuple(values))
+
+
+def _length_gd(s: str) -> int:
+    return len(s)
+
+
+def _substr_gd(s: str, from_: int, length: int = -1) -> str:
+    return s[from_:] if length < 0 else s[from_:from_ + length]
+
+
+def _contains_gd(s: str, needle: str) -> bool:
+    return needle in s
+
+
+def _gd_format(fmt: object, args: object) -> str:
+    """GDScript's `"%d,%d" % [a, b]` / `"%d" % a`.
+
+    `%` on a GDScript String takes an array or a single value; Python's `%` wants a tuple
+    and rejects `%s` for a non-string in some positions. Translating the operator by hand
+    keeps the format strings in the `.gd` file untouched.
+    """
+    values = list(args) if isinstance(args, (list, tuple)) else [args]
+    return str(fmt) % tuple(values)
+
+
 GODOT_RUNTIME: dict[str, object] = {
     "Vector2i": _Vector2i,
     "Array": _GdArray,
     "_GdArray": _GdArray,
+    "_GdDictionary": _GdDictionary,
+    "Dictionary": _GdDictionary,
+    "_GdString": _GdStringBase,
+    "float": float,
+    "_gd_float": float,
+    "int": int,
+    "floori": lambda v: int(v // 1),
+    "ceili": lambda v: -int(-v // 1),
+    "roundi": lambda v: int(v + 0.5) if v >= 0 else -int(-v + 0.5),
     "push_error": lambda message: _ERRORS.append(str(message)),
     "push_warning": lambda message: _ERRORS.append(str(message)),
     "maxi": max,
@@ -257,11 +362,17 @@ def _rewrite_code(
     # `[]` is a GDScript Array, which has `has`/`size`/`append`. `{}` stays a dict,
     # because GDScript dictionaries have their own methods the ports do not call.
     chunk = chunk.replace("[]", "_GdArray()")
+    chunk = chunk.replace("{}", "_GdDictionary()")
     chunk = re.sub(r"\bmaxi\(", "max(", chunk)
     chunk = re.sub(r"\bmini\(", "min(", chunk)
     # GDScript `/` on two ints truncates; Python's does not. The ports are integer-only,
-    # so a plain `/` must become `//` to preserve the ported semantics.
-    chunk = chunk.replace("/", "//")
+    # so a plain `/` must become `//` to preserve the ported semantics — unless a float is
+    # in the expression, where GDScript does a real division and `//` would floor.
+    chunk = re.sub(r"\bfloat\(", "_gd_float(", chunk)
+    if "_gd_float(" in chunk:
+        chunk = chunk.replace("/", "/")
+    else:
+        chunk = chunk.replace("/", "//")
 
     def _qualify(match: re.Match[str]) -> str:
         name = match.group(0)
@@ -289,7 +400,9 @@ def _expr(
     if not text:
         return text
     out = "".join(
-        chunk if is_lit else _rewrite_code(chunk, member_names, local_names, static_class)
+        f"_GdStringBase({chunk})"
+        if is_lit
+        else _rewrite_code(chunk, member_names, local_names, static_class)
         for is_lit, chunk in _segments(text)
     )
     # `self.self` cannot be produced by the rules above, but a double qualification
@@ -641,7 +754,9 @@ def translate(source: str) -> str:
             i += 1
             continue
 
-        m = re.match(rf"^(static\s+)?func\s+({_IDENT})\((.*)\)\s*(?:->\s*[^:]+)?:$", stripped)
+        m = re.match(
+            rf"^(static\s+)?func\s+({_IDENT})\((.*)\)\s*(?:->\s*[^:]+)?:$", stripped
+        )
         if m and indent == 0:
             is_static, name, params = bool(m.group(1)), m.group(2), m.group(3)
             names = _split_params(params)
@@ -744,13 +859,24 @@ def _class_name_in(namespace: dict[str, object]) -> str:
     raise GsSubsetError("translated source defined no class")
 
 
-def load_source(source: str, label: str = "<translated>") -> type:
-    """Translate GDScript *text* (not a file) and return the class it defines."""
-    namespace: dict[str, object] = {
+def _namespace() -> dict[str, object]:
+    """The globals a translated module executes in: the GDScript runtime, plus helpers.
+
+    `_GdStringBase` is private to this module but the translated code names it directly
+    for every string literal, so it has to be reachable from the translated namespace.
+    """
+    return {
         "__builtins__": __builtins__,
         **GODOT_RUNTIME,
+        "_GdStringBase": _GdStringBase,
+        "_gd_format": _gd_format,
         "_CLASS_NS": {},
     }
+
+
+def load_source(source: str, label: str = "<translated>") -> type:
+    """Translate GDScript *text* (not a file) and return the class it defines."""
+    namespace = _namespace()
     exec(compile(translate(source), label, "exec"), namespace)  # noqa: S102 - deliberate
     name = _class_name_in(namespace)
     # The namespace passed to exec is the globals of the translated methods, so the
@@ -762,11 +888,7 @@ def load_source(source: str, label: str = "<translated>") -> type:
 def load(path: str | Path) -> dict[str, object]:
     """Translate a `.gd` file and execute the result, returning its namespace."""
     text = Path(path).read_text(encoding="utf-8")
-    namespace: dict[str, object] = {
-        "__builtins__": __builtins__,
-        **GODOT_RUNTIME,
-        "_CLASS_NS": {},
-    }
+    namespace = _namespace()
     exec(compile(translate(text), str(path), "exec"), namespace)  # noqa: S102
     name = _class_name_in(namespace)
     namespace["_CLASS_NS"][name] = namespace[name].__dict__
