@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Headless scenario runner (contract C5).
+
+Runs the simulation with no display, no audio and no window, prints a
+machine-readable summary and exits non-zero when a scenario fails.
+
+Usage:
+    python tools/run_headless.py            # run the default suite
+    python tools/run_headless.py --json     # machine-readable output only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.aether_sim.content import ItemDatabase, QuestDatabase, validate_quest_item_references  # noqa: E402
+from tools.aether_sim.intent import Intent  # noqa: E402
+from tools.aether_sim.scenarios.reflect import reflect  # noqa: E402
+from tools.aether_sim.sim import Sim  # noqa: E402
+from tools.aether_sim.state import GameState, run_chain  # noqa: E402
+from tools.aether_sim.vec import Vec2  # noqa: E402
+
+CHAIN = ["v01_beacon", "v02_shards", "v03_map", "v04_guardian", "v05_binding"]
+
+
+def _scenario_movement() -> dict[str, Any]:
+    sim = Sim()
+    for _ in range(120):  # two seconds of walking right
+        sim.step(Intent(move_x=1))
+    return {"ticks": sim.tick, "pos": sim.player.to_dict()["pos"], "hash": sim.trace_hash()[:16]}
+
+
+def _scenario_collision() -> dict[str, Any]:
+    # Spawn next to the right wall of the harness room and walk into it.
+    # (Starting from the default centre would take >800 ticks to reach it,
+    #  which is exactly the kind of wrong assumption a smoke run should catch.)
+    sim = Sim()
+    sim.place_player_at_tile(18, 5)  # one tile left of the right wall
+    events: list[str] = []
+    for _ in range(120):
+        events.extend(sim.step(Intent(move_x=1, move_y=0)))
+    return {
+        "ticks": sim.tick,
+        "blocked": "blocked_x" in events,
+        "pos": sim.player.to_dict()["pos"],
+        "hash": sim.trace_hash()[:16],
+    }
+
+
+def _scenario_quests() -> dict[str, Any]:
+    quests = QuestDatabase.load(ROOT / "data" / "quests" / "act1_verdant.json")
+    items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    validate_quest_item_references(quests, items)
+    log = run_chain(quests, CHAIN)
+    payload = GameState(quest_log=log).to_save()
+    restored = GameState.from_save(json.loads(json.dumps(payload)))
+    return {
+        "completed": len(restored.quest_log.completed),
+        "act1_complete": restored.quest_log.has_flag("act1_complete"),
+        "round_trip_ok": restored.to_save() == payload,
+    }
+
+
+def _scenario_reflect() -> dict[str, Any]:
+    clean = reflect(Vec2(-1000, 0), Vec2(1000, 0), 1)
+    missed = reflect(Vec2(-1000, 0), Vec2(-1000, 0), 0)
+    late = reflect(Vec2(-1000, 0), Vec2(1000, 0), 20)
+    return {
+        "clean": clean.quality,
+        "wrong_facing": missed.quality,
+        "too_late": late.quality,
+    }
+
+
+SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
+    "movement": _scenario_movement,
+    "collision": _scenario_collision,
+    "quests": _scenario_quests,
+    "reflect": _scenario_reflect,
+}
+
+#: Scenario expectations. A mismatch is a real failure, not a warning.
+EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
+    "movement": lambda r: r["ticks"] == 120,
+    "collision": lambda r: r["blocked"] is True and r["ticks"] == 120,
+    "quests": lambda r: r["completed"] == 5 and r["act1_complete"] and r["round_trip_ok"],
+    "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="AETHERFALL headless scenario runner")
+    parser.add_argument("--json", action="store_true", help="print JSON only")
+    args = parser.parse_args(argv)
+
+    results: list[dict[str, Any]] = []
+    failures: int = 0
+    for name, run in SCENARIOS.items():
+        try:
+            payload = run()
+            ok = bool(EXPECTATIONS[name](payload))
+        except Exception as exc:  # noqa: BLE001 - a scenario crash is a failure, not a skip
+            payload = {"error": f"{type(exc).__name__}: {exc}"}
+            ok = False
+        failures += 0 if ok else 1
+        results.append({"scenario": name, "pass": ok, "result": payload})
+
+    summary = {
+        "engine": "aether_sim (python reference)",
+        "scenarios": results,
+        "passed": len(results) - failures,
+        "failed": failures,
+    }
+
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        for row in results:
+            mark = "PASS" if row["pass"] else "FAIL"
+            print(f"[{mark}] {row['scenario']:<10} {json.dumps(row['result'], sort_keys=True)}")
+        print(f"\n{summary['passed']} passed, {summary['failed']} failed")
+
+    return 0 if failures == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
