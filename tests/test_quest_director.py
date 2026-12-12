@@ -190,3 +190,80 @@ def test_a_sim_without_a_director_still_runs() -> None:
     for _ in range(30):
         sim.step(Intent())
     assert sim.tick == 30
+
+
+# -- pickups feed collect objectives ---------------------------------------
+
+
+def test_collecting_shards_completes_the_shard_quest() -> None:
+    """`collect` objectives were mapped but nothing ever emitted the event."""
+    from tools.aether_sim.loot import Pickup
+    from tools.aether_sim.sim import Sim
+    from tools.aether_sim.inventory import Inventory
+    from tools.aether_sim.content import ItemDatabase
+
+    items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    log = QuestLog()
+    log.accept(QUESTS.get("v02_shards"))
+    sim = Sim()
+    sim.place_player_at_tile(9, 5)
+    sim.items = items
+    sim.rng = __import__("random").Random(2)
+    sim.inventory = Inventory(items=items, capacity=12)
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+
+    for shard in ("shard_woods", "shard_ruins", "shard_river"):
+        sim.pickups.append(Pickup(item_id=shard, count=1, pos=sim.player.pos))
+    for _ in range(5):
+        sim.step(Intent())
+
+    assert "v02_shards" in log.completed
+    assert log.has_flag("has_three_shards")
+    assert log.is_active("v03_map"), "the next quest was never offered"
+
+
+def test_a_single_shard_does_not_complete_the_shard_quest() -> None:
+    from tools.aether_sim.content import ItemDatabase
+    from tools.aether_sim.inventory import Inventory
+    from tools.aether_sim.loot import Pickup
+    from tools.aether_sim.sim import Sim
+
+    items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    log = QuestLog()
+    log.accept(QUESTS.get("v02_shards"))
+    sim = Sim()
+    sim.place_player_at_tile(9, 5)
+    sim.items = items
+    sim.rng = __import__("random").Random(3)
+    sim.inventory = Inventory(items=items, capacity=12)
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+
+    sim.pickups.append(Pickup(item_id="shard_woods", count=1, pos=sim.player.pos))
+    for _ in range(5):
+        sim.step(Intent())
+
+    assert "v02_shards" not in log.completed
+    assert log.objective_progress.get("v02_shards::shard_woods") == 1
+
+
+def test_picking_up_an_unrelated_item_does_not_advance_the_shard_quest() -> None:
+    from tools.aether_sim.content import ItemDatabase
+    from tools.aether_sim.inventory import Inventory
+    from tools.aether_sim.loot import Pickup
+    from tools.aether_sim.sim import Sim
+
+    items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    log = QuestLog()
+    log.accept(QUESTS.get("v02_shards"))
+    sim = Sim()
+    sim.place_player_at_tile(9, 5)
+    sim.items = items
+    sim.rng = __import__("random").Random(4)
+    sim.inventory = Inventory(items=items, capacity=12)
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+
+    sim.pickups.append(Pickup(item_id="wood_bundle", count=1, pos=sim.player.pos))
+    for _ in range(5):
+        sim.step(Intent())
+
+    assert not log.objective_progress, f"wood advanced a shard quest: {log.objective_progress}"
