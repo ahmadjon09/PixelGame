@@ -73,6 +73,8 @@ class Encounter:
     rng: random.Random | None = None
     #: Set False for encounters that should not pay loot (boss arenas, tutorials).
     award_loot: bool = True
+    #: Set once the defeat has been reported to the caller.
+    _boss_defeat_reported: bool = False
     #: The Forest Guardian, when this encounter is a boss fight.
     boss: BossFight | None = None
     #: Loot table id for the boss corpse. Separate from the enemy tables because
@@ -127,6 +129,9 @@ class Encounter:
         if self.boss is not None:
             frame_events.extend(self._step_boss(world))
             if self.boss.defeated:
+                # Covers the case where the kill happened outside step() entirely:
+                # the player is owed the unlock line even if no tick saw it happen.
+                frame_events.extend(self._boss_defeat_events())
                 frame_events.extend(self._award_boss_loot())
 
         for enemy in self.enemies:
@@ -172,7 +177,16 @@ class Encounter:
         if boss is None:
             return []
         pending_damage = boss.telegraph.damage if boss.telegraph is not None else 0
+        was_defeated = boss.defeated
         events = boss.tick(self.player.pos)
+
+        if boss.defeated:
+            # The killing blow may have been dealt by boss.apply_damage(), which runs
+            # its own tick() and swallows that tick's events. So the defeat is reported
+            # from the *flag*, not from whatever event list happens to reach us:
+            # `tick()`'s own lines are dropped to avoid saying it twice.
+            fresh = [e for e in events if e not in ("boss_defeated", "boss_arena_unlocked")]
+            return fresh + self._boss_defeat_events()
 
         landed = [e for e in events if e.startswith("boss_attack_")]
         if not landed:
@@ -201,6 +215,13 @@ class Encounter:
             events.append("player_died")
         return events
 
+    def _boss_defeat_events(self) -> list[str]:
+        """The defeat/unlock events, guaranteed to be reported once per fight."""
+        if self._boss_defeat_reported:
+            return []
+        self._boss_defeat_reported = True
+        return ["boss_defeated", "boss_arena_unlocked"]
+
     def _award_boss_loot(self) -> list[str]:
         """Pay the boss table exactly once, when the fight is actually won.
 
@@ -223,7 +244,10 @@ class Encounter:
         for drop in drops:
             drop.pos = boss.body.pos
         self.pickups.extend(drops)
-        events = ["boss_defeated"]
+        # No defeat line here: `_boss_defeat_events` owns that, exactly once. Two
+        # owners produced 'boss_defeated' twice in the log, which a UI would read
+        # as two victories.
+        events: list[str] = []
         if not drops:
             events.append("boss_dropped_nothing")
         events.extend("boss_dropped_" + d.item_id for d in drops)
