@@ -25,6 +25,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install pytest "gdtoolkit==4.5.0"
 
+      # The engine is local-only (B-01: its download host is TLS-blocked from CI too).
+      # `tests/test_godot_engine.py` skips loudly when the binary is absent, and this
+      # line makes the reason visible in the job log instead of a silent green.
+      - name: Engine binary availability
+        run: |
+          ls -l /home/user/.godot-engine/ 2>/dev/null || \
+            echo "no Godot binary here — the engine tests will skip (B-01)"
+
       - name: Unit tests
         run: python -m pytest -v
 

@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **698 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **711 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -14,7 +14,7 @@ Kichik vazifalar (AGENT_QOSHIMCHA_VA_STORY.md §6 mikro-backlog).
 |---|---|---|---|---|
 | **P0-01** | Muhit tekshiruvi (Godot, Git, repo, Drive ruxsatlari) | ✅ | Har band versiya yoki BLOCKED | `docs/ENVIRONMENT.md`, `docs/devlogs/DevLog_P0-01_2026-12-12.md`, commit `0d00504`/`603ae31`, **PR #1** |
 | **P0-02** | Repo sozlash (mavjud ishni saqlash, ignore, README, LICENSE, CONTRIBUTING) | ✅ | `git status` toza + ignore qoidalari | `docs/verification/PR-02.md`, **PR #2**, merge `1d9235e` |
-| **P0-03** | Pinned Godot loyiha: minimal main scene | 🔄 **qisman** | editor headless import, exit code 0 | Sahna + `project.godot` + `main.gd` tayyor (**PR #6**), `gdlint` toza; **import o‘tkazilmadi — B-01** |
+| **P0-03** | Pinned Godot loyiha: minimal main scene | ✅ **gate o‘tdi** | editor headless import, exit code 0 | **Godot 4.8-stable bajarildi** (2026-12-12): `--import` → exit 0, `--quit` → `[main] ready`, 8/8 skript parse toza, 13 engine testi. `docs/verification/B-01.md` |
 | **P0-04** | Input va collision layers (faqat konfiguratsiya) | ✅ | project settings bilan test | 14 action, 7 layer, `project.godot` generated; 18 test — `docs/verification/P0-04.md`, **PR #6** |
 | **P0-05** | Asset: bitta mos top-down CC0 pack + provenance | ⏸ **BLOCKED (B-08)** | litsenziya dalili + import | kenney.nl, opengameart.org, itch.io — **uchalasi ham 000** (tarmoq) |
 
@@ -69,7 +69,7 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-07 | `has_line_of_sight`; `sight` to‘liq | ✅ logic (B-01) | 63 test; chegarasiz yurish **osilib qoladi** | `docs/verification/P1-07.md` |
 | P1-08 | `enemy` (6 holat, telegraph, patrul) | ✅ logic (B-01) | 31 test; 12 mutant | `docs/verification/P1-08.md` |
 
-**Har bir qator:** `python -m pytest` → **698 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
+**Har bir qator:** `python -m pytest` → **711 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar

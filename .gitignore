@@ -54,3 +54,7 @@ __pycache__/
 #   data/**              -> item/quest/dialogue data is versioned
 #   docs/planning/**     -> source-of-truth document copies
 # ---------------------------------------------------------------------------
+
+# Godot 4.8 writes a `.uid` beside every script on import. They are editor-side
+# bookkeeping, regenerated on demand, and would churn on every import.
+*.uid
