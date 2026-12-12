@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **319 passed** · Headless: **10/10**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **424 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -19,7 +19,7 @@ Kichik vazifalar (AGENT_QOSHIMCHA_VA_STORY.md §6 mikro-backlog).
 | **P0-05** | Asset: bitta mos top-down CC0 pack + provenance | ⏸ **BLOCKED (B-08)** | litsenziya dalili + import | kenney.nl, opengameart.org, itch.io — **uchalasi ham 000** (tarmoq) |
 
 **Qo‘shilgan (fallback yo‘li):** deterministik simulyatsiya yadrosi, kontent qatlami, quest runtime,
-headless runner, input/layer config, CI workflow — 72 test, 4 scenariy.
+headless runner, input/layer config, CI workflow.
 
 **Phase 0 gate (to‘liq):** repo README/LICENSE/.gitignore bilan ✅ · Drive struktura ✅ · loyiha ochiladi va ishlaydi ⏸ B-01 ·
 Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
@@ -46,8 +46,19 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P4-03 | Dushman o'yinchi masofasidan uzoqdan urmaydi | ✅ logic | 6 test; 1.0/1.0/1.5 tile | PR #29, `docs/verification/P4-03.md` |
 | P8-01 | Kun/tun, ob-havo, dunyo hodisalari | ✅ logic | 16 test | PR #17, `docs/verification/P8-01.md` |
 | P9-01 | Crafting, sandiq, ferma uchastkalari | ✅ logic | 13 test, 4 retsept | PR #18, `docs/verification/P9-01.md` |
+| P4-04 | Dash: 8 tick × 300 px/s, 2.5 tile, i-frames | ✅ logic | 14 test + headless `dash` | PR #31, `docs/verification/P4-04.md` |
+| P4-05 | Sprint: ushlab turiladigan rejim, 1.5× yurish | ✅ logic | 13 test + headless `sprint` | PR #32, `docs/verification/P4-05.md` |
+| P4-06 | Jang, loot va boss — bitta tsikl | ✅ logic | 12 test; magnet 2 px → 1 tile | PR #33, `docs/verification/P4-06.md` |
+| P7-10 | Boss o‘ljasi `Sim` ichida to‘lanadi | ✅ logic | 2 test; bir marta, `_loot_awarded` ortida | PR #34, `docs/verification/P7-10.md` |
+| P6-02 | Boss o‘ldi → `v04_guardian` tugaydi | ✅ logic | 7 test; Act I darvozasi ochildi | PR #35, `docs/verification/P6-02.md` |
+| P6-03 | Shard yig‘ish → `v02_shards` tugaydi | ✅ logic | 3 test | PR #36, `docs/verification/P6-03.md` |
+| P6-04 | Dialog → `talk_to`; Act I boshdan oxirigacha | ✅ logic | 6 test; mutatsiya bilan tekshirilgan | PR #37, `docs/verification/P6-04.md` |
+| P6-05 | Yurish quest hodisasini chiqaradi (triggerlar) | ✅ logic | 15 test; 3 xato topildi | PR #38, `docs/verification/P6-05.md` |
+| P6-06 | Act I haqiqiy 100×100 orolda o‘ynaladi | ✅ logic | BFS yo‘l, orol bog‘langanligi testi | PR #39, `docs/verification/P6-06.md` |
+| P6-07 | Orol jonzotlar bilan to‘ldiriladi | ✅ logic | 12 test; 15 jonzot, xavfsiz zonalar | PR #40, `docs/verification/P6-07.md` |
+| P6-08 | NPC lar dunyoda mavjud; bo‘ri balansi | ✅ logic | 18 test; **yutib bo‘lmaydigan bo‘ri** tuzatildi | PR #41, `docs/verification/P6-08.md` |
 
-**Har bir qator:** `python -m pytest` → **319 passed**; `python tools/run_headless.py` → **10 passed, 0 failed**.
+**Har bir qator:** `python -m pytest` → **424 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
@@ -91,11 +102,34 @@ Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faq
 
 ## Keyingi ishlar (mantiq qatlamida, bloklanmagan)
 
-1. `Sim` va `Encounter` ni bitta o'yin tsikliga birlashtirish (hozir ikki yo'l).
-2. O'yinchining zarbasi uchun cooldown/stamina (hozir cheksiz spam).
-3. Dushman o'limi: animatsiya, o'lik jasadning saqlanishi.
-4. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint toza).
-5. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
+1. **`Encounter` ni butunlay o'chirish** — `Sim` endi bitta tsikl, lekin `Encounter` sinfi hali ham
+   ~20 testda ishlatiladi. Ikkita egasi bir xil qoidalarni yozishda davom etadi.
+2. **Salomatlik egasini birlashtirish** — `Sim.vitals` va `Encounter.player.vitals` hali ikki xil obyekt.
+3. O'yinchining zarbasi uchun cooldown/stamina (hozir cheksiz spam).
+4. Dushman o'limi: animatsiya, o'lik jasadning saqlanishi.
+5. NPC uchun dialog oynasi (mantiq bor, ko'rinish yo'q — B-02).
+6. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint toza).
+7. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
+
+## Sessiya natijasi (2026-12-12, PR #30–#41)
+
+12 PR birlashtirildi. Testlar 319 → **424**. Headless stsenariylar 10 → **12**.
+Bu sessiyaning eng muhim topilmalari — hammasi "o'yinni o'ynashga urinish" natijasi:
+- **Act I ni o'ynab bo'lmasdi.** Boss `boss_defeated` chiqarardi, quest `defeat` kutardi, `QuestLog`
+  flag qo'yardi — bog'lovchi hech kim yo'q edi. Shu bilan birga dialog `talk_to` ni, pickup esa
+  `collected` ni hech qachon uzatmasdi.
+- **Act I oxiri o'lik kod edi.** Mira dialogida `mira_deal` cho'qqisida `next_line` yo'q edi, shuning
+  uchun `final_choice` — butun Akt I yakuni — hech qachon ko'rsatilmasdi. Ikki PR davomida sezilmadi,
+  chunki testlar quest tizimini to'g'ridan-to'g'ri oziqlantirardi.
+- **Bo'ri o'yinchidan deyarli ikki barobar tez edi** (3 px/tick vs 1.67). Uzoq yo'lda bo'ri —
+  muqarrar o'lim, va beacon→arena yo'lida bittasi bor edi. Izohda "noticeably faster" deb yozilgan,
+  ya'ni ataylab qilingan. Ataylab va yutib bo'lmaydigan.
+- **Bir martalik triggerlar `v05_binding` ni imkonsiz qildi**: quest o'yinchidan allaqachon borgan
+  beaconga *qaytishni* talab qiladi.
+
+Shu bilan birga uch marta **test o'zini noto'g'ri tutgan** va o'yinni ayblagan:
+yuruvchi har tile markazida to'xtab qolgan (slime yetib olgan), `advance()` qaytargan qiymatni
+"ko'rsatilgan chiziq" deb hisoblagan, va bir marta hech mavjud bo'lmagan gating xatosini xabar qilgan.
 
 ## Sessiya natijasi (2026-12-12, PR #19–#29)
 
