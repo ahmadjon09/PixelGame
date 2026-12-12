@@ -267,3 +267,97 @@ def test_picking_up_an_unrelated_item_does_not_advance_the_shard_quest() -> None
         sim.step(Intent())
 
     assert not log.objective_progress, f"wood advanced a shard quest: {log.objective_progress}"
+
+
+# -- dialogue feeds talk_to objectives --------------------------------------
+
+
+def _walk_to_end(runner, limit: int = 60) -> None:
+    """Drive a dialogue runner to its end, taking the first visible choice."""
+    for _ in range(limit):
+        if runner.finished:
+            return
+        runner.advance()
+        if runner.finished:
+            return
+        choices = runner.visible_choices()
+        if choices:
+            runner.choose(choices[0].id)
+    raise AssertionError("the dialogue never finished; the test would silently pass")
+
+
+def test_talking_to_saro_satisfies_speak_saro() -> None:
+    """`talk_to` was the last kind with no producer anywhere in the game."""
+    from tools.aether_sim.dialogue import load_dialogue_tree, DialogueRunner
+    from tools.aether_sim.sim import Sim
+
+    tree = load_dialogue_tree(ROOT / "data" / "dialogue" / "npc_saro_act1.json")
+    runner = DialogueRunner(tree=tree)
+    log = QuestLog()
+    log.accept(QUESTS.get("v01_beacon"))
+    sim = Sim()
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+    sim.dialogue = runner
+
+    _walk_to_end(runner)
+    assert runner.completed_event() == "talked_to"
+    sim.step(Intent())
+
+    assert log.objective_progress.get("v01_beacon::speak_saro") == 1
+
+
+def test_an_unfinished_conversation_advances_nothing() -> None:
+    from tools.aether_sim.dialogue import load_dialogue_tree, DialogueRunner
+    from tools.aether_sim.sim import Sim
+
+    tree = load_dialogue_tree(ROOT / "data" / "dialogue" / "npc_saro_act1.json")
+    runner = DialogueRunner(tree=tree)
+    log = QuestLog()
+    log.accept(QUESTS.get("v01_beacon"))
+    sim = Sim()
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+    sim.dialogue = runner
+
+    runner.advance()  # one line only
+    assert not runner.finished
+    sim.step(Intent())
+
+    assert log.objective_progress.get("v01_beacon::speak_saro", 0) == 0
+
+
+def test_saro_does_not_satisfy_a_mira_objective() -> None:
+    from tools.aether_sim.dialogue import load_dialogue_tree, DialogueRunner
+    from tools.aether_sim.sim import Sim
+
+    tree = load_dialogue_tree(ROOT / "data" / "dialogue" / "npc_saro_act1.json")
+    runner = DialogueRunner(tree=tree)
+    log = QuestLog()
+    log.accept(QUESTS.get("v03_map"))  # needs npc_mira
+    sim = Sim()
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+    sim.dialogue = runner
+
+    _walk_to_end(runner)
+    sim.step(Intent())
+
+    assert log.objective_progress.get("v03_map::find_mira", 0) == 0
+
+
+def test_dialogue_completion_is_not_counted_twice() -> None:
+    """A finished runner keeps reporting; the quest must only count it once."""
+    from tools.aether_sim.dialogue import load_dialogue_tree, DialogueRunner
+    from tools.aether_sim.sim import Sim
+
+    tree = load_dialogue_tree(ROOT / "data" / "dialogue" / "npc_saro_act1.json")
+    runner = DialogueRunner(tree=tree)
+    log = QuestLog()
+    log.accept(QUESTS.get("v01_beacon"))
+    sim = Sim()
+    sim.director = QuestDirector(quests=QUESTS, log=log)
+    sim.dialogue = runner
+
+    _walk_to_end(runner)
+    for _ in range(10):
+        sim.step(Intent())
+
+    assert log.objective_progress.get("v01_beacon::speak_saro") == 1

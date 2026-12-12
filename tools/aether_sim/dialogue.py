@@ -210,6 +210,20 @@ class DialogueRunner:
         self.current = choice.goto
         return self.current_line()
 
+    def completed_event(self) -> str | None:
+        """The quest-facing event for this conversation, once it is over.
+
+        Returns ``talked_to`` when the tree finished, else ``None``. The dialogue
+        module deliberately does not import the quest system: it reports *what
+        happened*, and `QuestDirector` decides what that is worth - the same split
+        the simulation uses for its own events.
+        """
+        return "talked_to" if self.finished else None
+
+    def npc_target(self) -> str:
+        """The objective target this tree satisfies (``npc_saro``, ``npc_mira``)."""
+        return self.tree.npc
+
     def _line_visible(self, line: Line) -> bool:
         if any(f not in self.flags for f in line.requires):
             return False
