@@ -91,3 +91,32 @@ executes an existing requirement rather than inventing a new one.
 - The delivery engine is **unchanged**: Godot 4.8-stable.
 - Any Python-only behaviour that would not survive a GDScript port is prohibited by the fallback rules.
 - Visual/audio remain BLOCKED; logic tests never substitute for them.
+
+---
+
+## D-08 — CI is a merge gate again, and it now checks the status document
+
+**Date:** 2026-12-12 · **Status:** accepted
+
+**Context.** B-10 blocked GitHub Actions for 41 runs: every job failed in 2 seconds with a
+billing annotation and zero steps executed. The project compensated by treating local
+evidence as the only evidence and disclosing the red check in every PR. The owner has since
+fixed the billing limit; 105 consecutive runs have passed, and `docs/BLOCKERS.md` records
+B-10 as resolved with the timing table.
+
+**Decision.** CI is a merge gate again. A PR is merged when both hold: the local suite is
+green *and* CI is green. Neither substitutes for the other — CI runs on a clean checkout,
+which is the only place a missing file or an unpinned dependency shows up.
+
+**Consequence (the part that matters).** `PROGRESS.md` claimed a test count for 11 PRs
+without anyone comparing it to reality; it was caught by hand, once. Closing B-10 makes
+that comparison automatic: the `Logic & data` job fails when the header's
+`Testlar: **N passed**` disagrees with `pytest --collect-only`. A status document that
+cannot go stale is worth more than one that is diligently updated, because diligence is
+exactly the thing that lapsed.
+
+The gate was verified by breaking it on purpose: with `PROGRESS.md` edited to claim 123
+tests against a real 698, the check fails; restored, it passes.
+
+**Not decided.** Whether to enforce the gate through branch protection. That is B-06 and
+still unknown — the API refuses to report protection state.
