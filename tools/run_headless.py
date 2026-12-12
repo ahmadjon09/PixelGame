@@ -111,6 +111,38 @@ def _scenario_telegraph() -> dict[str, Any]:
     return {"fired_at_tick": fired, "count": len(fired)}
 
 
+def _scenario_encounter() -> dict[str, Any]:
+    """A slime must be able to take health off a standing player (P7-05).
+
+    This is the end-to-end version of the unit tests: real profile table, real
+    world, real vitals - no mocks. Before the encounter loop existed this
+    scenario was impossible to write because the attack event killed nothing.
+    """
+    from tools.aether_sim.encounter import Encounter
+    from tools.aether_sim.enemy import spawn
+    from tools.aether_sim.world import TILE_MILLI, World
+
+    rows = ["...................."] * 5
+    world = World.from_ascii(rows)
+    player = Combatant(
+        name="player",
+        vitals=Vitals(health=100, max_health=100),
+        pos=Vec2(5 * TILE_MILLI, 2 * TILE_MILLI),
+        body_id=0,
+    )
+    slime = spawn("slime", Vec2(6 * TILE_MILLI, 2 * TILE_MILLI), body_id=1)
+    encounter = Encounter(player=player, enemies=[slime])
+    encounter.run(600, world)
+    return {
+        "player_health": player.vitals.health,
+        "hits_landed": sum(1 for h in encounter.hits if h.health_lost > 0),
+        "total_damage": encounter.total_damage(),
+        "telegraph_respected": all(
+            h.health_lost <= slime.profile.damage for h in encounter.hits
+        ),
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -118,6 +150,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "reflect": _scenario_reflect,
     "melee": _scenario_melee,
     "telegraph": _scenario_telegraph,
+    "encounter": _scenario_encounter,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -128,6 +161,12 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
+    "encounter": lambda r: (
+        r["player_health"] < 100
+        and r["hits_landed"] >= 1
+        and r["total_damage"] > 0
+        and r["telegraph_respected"]
+    ),
 }
 
 

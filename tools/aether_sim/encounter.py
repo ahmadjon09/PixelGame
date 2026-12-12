@@ -1,0 +1,152 @@
+"""The tick loop that makes enemy attacks actually hurt (Phase 7 logic).
+
+`Enemy` is a brain: it decides, telegraphs and emits ``enemy_attack_lands``.
+Nothing was listening. An ``enemy_attack_lands`` event was a log line, not
+damage - a player could stand in a slime for an hour and keep 100 HP.
+
+This module is the wiring: it advances the player's vitals, ticks every enemy
+against that player, and turns landed attacks into real health loss through
+``Vitals.take_damage``. i-frames, death and the "damage ignored" events all come
+from `Vitals`, so there is exactly one health rule in the project.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .combat import Combatant
+from .enemy import AiState, Enemy
+from .vec import Vec2
+from .vitals import Vitals
+from .world import World
+
+
+class EncounterError(RuntimeError):
+    """Raised when an encounter is configured with something impossible."""
+
+
+@dataclass(slots=True)
+class EnemyHit:
+    """One landed hit, resolved against a real body.
+
+    ``health_lost`` is what actually came off the bar - 0 during i-frames or
+    after death. Recording both ``damage`` and ``health_lost`` is what lets a
+    test tell "the enemy missed the fairness rule" from "the player was
+    invulnerable", which look identical if you only log one number.
+    """
+
+    enemy: str
+    damage: int
+    health_lost: int
+    player_health: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enemy": self.enemy,
+            "damage": self.damage,
+            "health_lost": self.health_lost,
+            "player_health": self.player_health,
+        }
+
+
+@dataclass(slots=True)
+class Encounter:
+    """A player body plus the enemies currently fighting it."""
+
+    player: Combatant
+    enemies: list[Enemy] = field(default_factory=list)
+    #: Every hit that landed this encounter, in order.
+    hits: list[EnemyHit] = field(default_factory=list)
+    #: Non-hit events (spotted, patrolling, died) for the presentation layer.
+    events: list[str] = field(default_factory=list)
+    tick_count: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.enemies:
+            raise EncounterError("an encounter needs at least one enemy")
+        for enemy in self.enemies:
+            if enemy.body.body_id == self.player.body_id:
+                raise EncounterError(
+                    f"enemy {enemy.profile.id!r} shares a body_id with the player"
+                )
+
+    @property
+    def alive_enemies(self) -> list[Enemy]:
+        return [e for e in self.enemies if e.body.vitals.alive]
+
+    def step(self, world: World | None = None) -> list[str]:
+        """Advance one tick. Returns whatever the UI should react to.
+
+        Order matters and is deliberate:
+
+        1. The player's vitals tick first (i-frames count down, stamina regens).
+        2. Enemies decide and move.
+        3. Only then does a landed attack become damage.
+
+        If damage were applied before the i-frame counter decremented, a 20-tick
+        window would behave like 19 ticks on some ticks and 21 on others.
+        """
+        self.tick_count += 1
+        frame_events: list[str] = []
+
+        if not self.player.vitals.alive:
+            frame_events.append("player_dead")
+            self.events.extend(frame_events)
+            return frame_events
+
+        self.player.vitals.tick()
+
+        for enemy in self.enemies:
+            if not enemy.body.vitals.alive:
+                continue
+            enemy_events = enemy.tick(self.player.pos, world)
+            if "enemy_attack_lands" in enemy_events:
+                hit = self._resolve_hit(enemy)
+                if hit.health_lost > 0:
+                    frame_events.append("player_damaged")
+                if not self.player.vitals.alive:
+                    frame_events.append("player_died")
+                # keep the enemy's own event too; the UI may animate the swing
+            frame_events.extend(enemy_events)
+
+        self.events.extend(frame_events)
+        return frame_events
+
+    def _resolve_hit(self, enemy: Enemy) -> EnemyHit:
+        damage = enemy.profile.damage
+        lost = self.player.vitals.take_damage(damage)
+        # Vitals records why it refused the damage; surface that, do not swallow it.
+        frame_events = list(self.player.vitals.events)
+        self.events.extend(frame_events)
+        hit = EnemyHit(
+            enemy=enemy.profile.id,
+            damage=damage,
+            health_lost=lost,
+            player_health=self.player.vitals.health,
+        )
+        self.hits.append(hit)
+        return hit
+
+    # -- reporting -----------------------------------------------------------
+
+    def run(self, ticks: int, world: World | None = None) -> list[str]:
+        """Run a fixed number of ticks. Used by tests and the headless harness."""
+        if ticks < 0:
+            raise EncounterError("tick count must not be negative")
+        collected: list[str] = []
+        for _ in range(ticks):
+            collected.extend(self.step(world))
+        return collected
+
+    def total_damage(self) -> int:
+        return sum(hit.health_lost for hit in self.hits)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ticks": self.tick_count,
+            "hits": [h.to_dict() for h in self.hits],
+            "player_health": self.player.vitals.health,
+            "player_alive": self.player.vitals.alive,
+            "enemies_alive": len(self.alive_enemies),
+            "total_damage": self.total_damage(),
+        }

@@ -229,7 +229,7 @@ def test_shipped_profiles_have_routes_and_spawn_walks_them() -> None:
         assert len(profile.patrol) >= 2, f"{profile_id} route is a single point"
 
     world = World.from_ascii(MAP)
-    enemy = spawn("slime", _off(5, 2))
+    enemy = spawn("slime", _off(5, 2), body_id=11)
     start = enemy.body.pos
     for _ in range(200):
         enemy.tick(_far_away(), world)
@@ -241,8 +241,20 @@ def test_spawn_rejects_an_unknown_profile() -> None:
     from tools.aether_sim.enemy import spawn
 
     try:
-        spawn("dragon", Vec2(0, 0))
+        spawn("dragon", Vec2(0, 0), body_id=12)
     except Exception as exc:
         assert "unknown enemy profile" in str(exc)
     else:
         raise AssertionError("an unknown profile must not silently spawn a placeholder")
+
+
+def test_spawn_requires_a_player_distinct_body_id() -> None:
+    """Defaulting to 0 silently collided with the player's own id."""
+    from tools.aether_sim.enemy import spawn
+
+    try:
+        spawn("slime", _off(3, 3), body_id=0)
+    except Exception as exc:
+        assert "body_id" in str(exc)
+    else:
+        raise AssertionError("body_id 0 must be refused")
