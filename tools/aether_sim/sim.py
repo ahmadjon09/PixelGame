@@ -107,6 +107,13 @@ class Sim:
     boss_loot_table: str = "boss_forest_guardian"
     #: Ticks left before another swing may start.
     attack_cooldown: int = 0
+    #: Corpses: where and when each enemy fell -- ``(name, x, y, tick)``.
+    #:
+    #: Dead enemies stay in `self.enemies` (their loot and death bookkeeping lives
+    #: there) but they are invisible to anything drawing the world. Without a corpse
+    #: record the presentation layer cannot show that a fight happened, and a player
+    #: who looks away cannot tell whether the thing they hit died or walked off.
+    corpses: list[tuple[str, int, int, int]] = field(default_factory=list)
     #: Every hit that has landed on the player: (source, damage, health_lost,
     #: player_health). Kept here because the presentation layer needs to know *what*
     #: hit the player, and `player_damaged` on its own names no attacker.
@@ -451,12 +458,14 @@ class Sim:
                 if id(enemy) not in self._death_seen:
                     self._death_seen.add(id(enemy))
                     self.events.append("enemy_died")
+                    self._record_corpse(enemy)
                     self.events.extend(self._award_enemy_loot(enemy))
                 continue
             enemy_events = enemy.tick(self.player.pos, self.world)
             self.events.extend(enemy_events)
             if "enemy_died" in enemy_events:
                 self._death_seen.add(id(enemy))
+                self._record_corpse(enemy)
                 self.events.extend(self._award_enemy_loot(enemy))
             if "enemy_attack_lands" in enemy_events:
                 lost = self.vitals.take_damage(enemy.profile.damage)
@@ -469,6 +478,17 @@ class Sim:
                     self.events.append("player_damaged")
                 if not self.vitals.alive:
                     self.events.append("player_died")
+
+    def _record_corpse(self, enemy) -> None:
+        """Remember where an enemy fell, once.
+
+        Guarded on `_death_seen` by every caller, so a corpse is written exactly once
+        - the same discipline the death event and the loot payout already use.
+        """
+        self.corpses.append(
+            (enemy.body.name, enemy.body.pos.x, enemy.body.pos.y, self.tick)
+        )
+        self.events.append("corpse_" + enemy.body.name)
 
     def _resolve_move(self, delta: Vec2) -> Vec2:
         """Move per axis, cancelling each axis independently on collision.
@@ -518,6 +538,7 @@ class Sim:
             "enemies_alive": sum(1 for e in self.enemies if e.body.vitals.alive),
             "stamina": self.vitals.stamina,
             "pickups_on_ground": len(self.pickups),
+            "corpses": len(self.corpses),
             "boss_defeated": bool(self.boss.defeated) if self.boss else False,
         }
 
