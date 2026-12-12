@@ -58,6 +58,11 @@ VERDANT_ANCHORS: tuple[Anchor, ...] = (
     Anchor("guardian_arena", 80, 78, radius=8),
     Anchor("hidden_chest", 12, 88, radius=1),
     Anchor("mira_workshop", 40, 70, radius=4),
+    # Quest targets that needed a place in the world. Until these existed the
+    # player could not walk to the gate or the beacon, only be teleported there by
+    # a test (docs/verification/P6-04.md, "The act is played by script").
+    Anchor("verdant_gate", 18, 60, radius=3),
+    Anchor("beacon_panel", 55, 49, radius=2),
 )
 
 
