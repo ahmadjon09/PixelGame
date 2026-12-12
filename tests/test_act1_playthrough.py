@@ -1,17 +1,18 @@
 """Act I played from beginning to end in one simulated loop.
 
-Every previous phase test proved one seam. This one proves the *game*: a single
-`Sim`, one quest log, real events - reach the gate, talk to Saro, repair the
-beacon, collect three shards, find Mira, kill the guardian, return to the beacon.
+The first version of this test ran in `harness_room`, a 20x11 box, with the act's
+anchors squeezed into it. That proved the *wiring* and nothing about the *world*:
+the real map is a generated 100x100 island, and an anchor placed on a wall or cut
+off by water would have looked fine in the box.
 
-It is deliberately an integration test: it fails if any of the seams that were
-wired over the last several PRs comes undone, and it is the closest thing to a
-playtest that exists without a screen (B-02).
+This version plays the act on `generate_verdant()`, with a breadth-first search
+choosing the route, so every step of the walk is a step the island actually allows.
 """
 
 from __future__ import annotations
 
 import random
+from collections import deque
 from pathlib import Path
 
 from tools.aether_sim.boss import BossFight, apply_damage
@@ -25,33 +26,93 @@ from tools.aether_sim.progress import QuestDirector
 from tools.aether_sim.sim import Sim
 from tools.aether_sim.state import QuestLog
 from tools.aether_sim.triggers import TriggerMap
-from tools.aether_sim.worldgen import Anchor
 from tools.aether_sim.vitals import Vitals
 from tools.aether_sim.vec import Vec2
-from tools.aether_sim.world import TILE_MILLI
+from tools.aether_sim.world import TILE_MILLI, World
+from tools.aether_sim.worldgen import VERDANT_ANCHORS, generate_verdant
 
 ROOT = Path(__file__).resolve().parent.parent
 ITEMS = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
 QUESTS = QuestDatabase.load(ROOT / "data" / "quests" / "act1_verdant.json")
-CENTER = Vec2(10 * TILE_MILLI, 10 * TILE_MILLI)
+ISLAND = generate_verdant(100, 100)
+WORLD = ISLAND.to_world()
+ANCHORS = {a.id: a for a in VERDANT_ANCHORS}
 
 
 def _sim(log: QuestLog) -> Sim:
-    sim = Sim()
+    sim = Sim(world=WORLD)
     sim.items = ITEMS
     sim.rng = random.Random(2026)
     sim.inventory = Inventory(items=ITEMS, capacity=24)
     sim.director = QuestDirector(quests=QUESTS, log=log)
-    # The act's locations, placed on the harness room's walkable floor. The ids
-    # match the quest targets, which is what the director keys on.
-    sim.triggers = TriggerMap.from_anchors(
-        [
-            Anchor("verdant_gate", 4, 2, radius=1),
-            Anchor("beacon_panel", 15, 2, radius=1),
-            Anchor("guardian_arena", 10, 8, radius=2),
-        ]
-    )
+    sim.triggers = TriggerMap.from_anchors(VERDANT_ANCHORS)
     return sim
+
+
+def _route(world: World, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]]:
+    """Shortest walkable tile path, BFS. Raises when the goal is unreachable."""
+    if start == goal:
+        return []
+    previous: dict[tuple[int, int], tuple[int, int]] = {}
+    seen = {start}
+    queue: deque[tuple[int, int]] = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = (x + dx, y + dy)
+            if nxt in seen or not (0 <= nxt[0] < world.width and 0 <= nxt[1] < world.height):
+                continue
+            if world.is_solid_tile(*nxt):
+                continue
+            seen.add(nxt)
+            previous[nxt] = (x, y)
+            if nxt == goal:
+                path = [nxt]
+                while path[-1] != start:
+                    path.append(previous[path[-1]])
+                return list(reversed(path))[1:]
+            queue.append(nxt)
+    raise AssertionError(f"{(start, goal)} is not reachable on {world.name}")
+
+
+def _walk_route(sim: Sim, path: list[tuple[int, int]], limit_per_tile: int = 400) -> list[str]:
+    """Walk a tile path with movement intents, returning every event seen.
+
+    Walks tile centres, not the greedy "move toward the goal" of the earlier
+    version. The island has 1-tile-wide corridors and the player is 10 px across in
+    a 16 px tile, so hugging a corner stalls: the first version got stuck at (6, 33)
+    on exactly that. Aiming for each tile's centre keeps the body clear of walls.
+    """
+    events: list[str] = []
+    for tile_x, tile_y in path:
+        target_centre = Vec2(
+            tile_x * TILE_MILLI + TILE_MILLI // 2,
+            tile_y * TILE_MILLI + TILE_MILLI // 2,
+        )
+        for _ in range(limit_per_tile):
+            if sim.player.pos == target_centre:
+                break
+            move_x = (target_centre.x > sim.player.pos.x) - (target_centre.x < sim.player.pos.x)
+            move_y = (target_centre.y > sim.player.pos.y) - (target_centre.y < sim.player.pos.y)
+            if not move_x and not move_y:
+                break
+            events.extend(sim.step(Intent(move_x=move_x, move_y=move_y)))
+            if sim.player.pos == target_centre:
+                break
+        # One player radius of slack: the body is 10 px across in a 16 px tile, so it
+        # cannot always sit dead-centre without clipping a wall corner.
+        if abs(sim.player.pos.x - target_centre.x) > 6_000 or abs(sim.player.pos.y - target_centre.y) > 6_000:
+            raise AssertionError(
+                f"got stuck walking to {(tile_x, tile_y)} from {sim.world.tile_at(sim.player.pos)}"
+            )
+    return events
+
+
+def _walk_to_anchor(sim: Sim, anchor_id: str) -> list[str]:
+    anchor = ANCHORS[anchor_id]
+    start = sim.world.tile_at(sim.player.pos)
+    path = _route(sim.world, start, (anchor.tile_x, anchor.tile_y))
+    return _walk_route(sim, path)
 
 
 def _talk(sim: Sim, npc: str) -> None:
@@ -73,52 +134,19 @@ def _talk(sim: Sim, npc: str) -> None:
     sim.dialogue = None
 
 
-def _walk_to(sim: Sim, tile_x: int, tile_y: int, limit: int = 600) -> list[str]:
-    """Walk the player to a tile with real movement, returning the events seen.
-
-    Greedy walking, one axis at a time, with a wall check: `harness_room` has two
-    small blocks, and a naive diagonal walker stalls on their corners (it did, at
-    (13, 8)). If an axis is blocked, the other one is tried; if both are blocked the
-    walk fails loudly rather than looping until the limit.
-    """
-    events: list[str] = []
-    for _ in range(limit):
-        cx, cy = sim.world.tile_at(sim.player.pos)
-        if (cx, cy) == (tile_x, tile_y):
-            return events
-        step_x = (tile_x > cx) - (tile_x < cx)
-        step_y = (tile_y > cy) - (tile_y < cy)
-        # Prefer the axis that still has ground to cover and is walkable.
-        attempts = [(step_x, 0), (0, step_y)] if abs(tile_x - cx) >= abs(tile_y - cy) else [(0, step_y), (step_x, 0)]
-        moved = False
-        for mx, my in attempts:
-            if not mx and not my:
-                continue
-            nx, ny = cx + mx, cy + my
-            if 0 <= nx < sim.world.width and 0 <= ny < sim.world.height and not sim.world.is_solid_tile(nx, ny):
-                events.extend(sim.step(Intent(move_x=mx, move_y=my)))
-                moved = True
-                break
-        if not moved:
-            raise AssertionError(
-                f"the walk to {(tile_x, tile_y)} is blocked at {(cx, cy)}"
-            )
-    raise AssertionError(f"the walk to {(tile_x, tile_y)} never arrived from {sim.world.tile_at(sim.player.pos)}")
-
-
 def test_act_one_can_be_played_from_start_to_finish() -> None:
     log = QuestLog()
     log.accept(QUESTS.get("v01_beacon"))
     sim = _sim(log)
 
-    # 1. Leave the Sanctuary and reach the Verdant gate - by walking there.
-    events = _walk_to(sim, 4, 2)
+    # 1. Leave the Sanctuary and walk to the Verdant gate.
+    events = _walk_to_anchor(sim, "verdant_gate")
     assert "reached_verdant_gate" in events, "walking to the gate produced no event"
     # 2. Talk to Saro.
     _talk(sim, "npc_saro_act1")
-    # 3. Repair the beacon - again by walking, not by teleport.
-    events = _walk_to(sim, 15, 2)
-    assert "reached_beacon_panel" in events, "walking to the beacon produced no event"
+    # 3. Repair the beacon, on foot.
+    events = _walk_to_anchor(sim, "beacon_panel")
+    assert "reached_beacon_panel" in events
     assert "v01_beacon" in log.completed, "quest 1 did not close"
     assert log.is_active("v02_shards")
 
@@ -130,10 +158,8 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
     assert "v02_shards" in log.completed, "the shard quest did not close"
     assert log.is_active("v03_map")
 
-    # 5. Find Mira, then collect her map fragments.
-    # The talk has to come first: `find_mira` is a `talk_to` objective, and the
-    # fragments she asks for are the *other* objective. Collecting first and talking
-    # afterwards happens to work too, but the story order is ask-then-fetch.
+    # 5. Walk to Mira's workshop, talk, then gather her map fragments.
+    _walk_to_anchor(sim, "mira_workshop")
     _talk(sim, "npc_mira_act1")
     for _ in range(3):
         sim.pickups.append(Pickup(item_id="map_fragment_mira", count=1, pos=sim.player.pos))
@@ -143,16 +169,16 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
     assert log.is_active("v04_guardian")
 
     # 6. Walk to the arena and kill the Forest Guardian.
-    events = _walk_to(sim, 10, 8)
-    assert "reached_guardian_arena" in events, "walking to the arena produced no event"
+    events = _walk_to_anchor(sim, "guardian_arena")
+    assert "reached_guardian_arena" in events
     fight = BossFight(
         body=Combatant(
             name="boss_forest_guardian",
             vitals=Vitals(max_health=200, health=200),
-            pos=CENTER,
+            pos=sim.player.pos,
             body_id=99,
         ),
-        arena_center=CENTER,
+        arena_center=sim.player.pos,
     )
     fight.begin()
     sim.boss = fight
@@ -163,14 +189,25 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
     assert "v04_guardian" in log.completed, "the guardian gate did not close"
     assert log.has_flag("guardian_defeated")
 
-    # 7. Return to the beacon and choose the map's fate - on foot.
+    # 7. Walk back to the beacon and choose the map's fate.
     assert log.is_active("v05_binding"), "the final quest was never offered"
     sim.boss = None
-    _walk_to(sim, 15, 2)
+    events = _walk_to_anchor(sim, "beacon_panel")
+    assert "reached_beacon_panel" in events, "returning to the beacon produced no event"
     _talk(sim, "npc_mira_act1")
 
     assert "v05_binding" in log.completed, "Act I did not finish"
     assert log.has_flag("act1_complete"), f"final flags were {sorted(log.flags)}"
+
+
+def test_the_island_actually_connects_every_quest_location() -> None:
+    """A quest target the player cannot walk to is not a quest target."""
+    spawn = WORLD.tile_at(Sim(world=WORLD).player.pos)
+    for anchor_id in ("verdant_gate", "beacon_panel", "mira_workshop", "guardian_arena"):
+        anchor = ANCHORS[anchor_id]
+        assert (anchor.tile_x, anchor.tile_y) not in WORLD.solids, f"{anchor_id} is inside a wall"
+        # Raises when there is no route.
+        _route(WORLD, spawn, (anchor.tile_x, anchor.tile_y))
 
 
 def test_act_one_leaves_the_player_alive_and_equipped() -> None:
