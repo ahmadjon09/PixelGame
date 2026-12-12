@@ -95,8 +95,18 @@ Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barc
 
 ## Ochiq blockerlar
 
-B-01 Godot binary · B-02 vizual · B-03 audio · B-05 repo ko‘rinishi (ega qarori) · B-06 branch protection · B-08 asset yuklash ·
-B-09 GitHub Issues. B-10 (Actions billing) **yopildi** — CI 105/105 yashil.
+**Faqat ikkitasi haqiqiy ishni to‘xtatadi:**
+
+- **B-01** Godot binary yo‘q — engine hech qachon ishga tushirilmagan (`curl` → exit 35, TLS blok). Bu P0-03 gate’ini va barcha engine/import/FPS o‘lchovlarini to‘xtatadi.
+- **B-02 / B-03** vizual va audio tekshiruv yo‘q — `DISPLAY` bo‘sh, `/dev/snd` yo‘q.
+
+**Qolganlari endi ishni to‘xtatmaydi:**
+
+- **B-05 RESOLVED** — repo `public`. B-04 RESOLVED. B-07 WORKAROUND (gdlint). **B-10 RESOLVED** — CI ishlaydi.
+- **B-06 KNOWN** — `main` himoyalanmagan (`protected: false`); yoqish `403`. Hech narsa merge’ni majburan to‘xtatmaydi, shuning uchun PR-va-CI odati **odat**, qoida emas.
+- **B-08** asset hostlari engine bilan bir xil blokda — P0-05 dan oldin sinaladi.
+- **B-09 PARTIAL** — issue **ochish** ishlaydi, **yopish** `403`. Issue’larni ega qo‘lda yopadi.
+
 Batafsil: [`docs/BLOCKERS.md`](./BLOCKERS.md).
 
 ## Qayd
