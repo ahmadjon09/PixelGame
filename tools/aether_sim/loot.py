@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from .content import ItemDatabase
 from .inventory import Inventory
 from .vec import MILLI, Vec2
+from .world import TILE_MILLI
 
 
 class LootError(ValueError):
@@ -123,7 +124,10 @@ class Pickup:
     item_id: str
     count: int
     pos: Vec2
-    magnet_radius: int = 2 * MILLI
+    #: Pickup radius. Was `2 * MILLI` - two *pixels*, smaller than one 16 px tile,
+    #: so a player had to stand exactly on a drop to collect it. Loot fell one tile
+    #: away in every real fight and was never picked up.
+    magnet_radius: int = TILE_MILLI
 
     def __post_init__(self) -> None:
         if self.count < 1:

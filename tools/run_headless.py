@@ -234,9 +234,17 @@ def _scenario_sim_combat() -> dict[str, Any]:
     from tools.aether_sim.vec import Vec2
     from tools.aether_sim.world import TILE_MILLI
 
+    import random
+
+    from tools.aether_sim.inventory import Inventory
+
     sim = Sim()
     start = sim.player.pos
     sim.player.facing = Vec2(1, 0)
+    # The loop now pays loot on death, so the sim needs a table and a bag.
+    sim.items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    sim.rng = random.Random(1)
+    sim.inventory = Inventory(items=sim.items, capacity=12)
     slime = spawn("slime", Vec2(start.x + TILE_MILLI, start.y), body_id=21)
     slime.body.vitals.health = 12
     slime.body.vitals.max_health = 12
@@ -259,6 +267,7 @@ def _scenario_sim_combat() -> dict[str, Any]:
         "player_alive": sim.vitals.alive,
         "swing_created": sim.swing is not None,
         "enemies_alive": sim.snapshot()["enemies_alive"],
+        "loot_on_ground": sim.snapshot()["pickups_on_ground"],
     }
 
 

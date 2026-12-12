@@ -13,9 +13,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import random
+
 from .animation import AnimState
+from .boss import BossFight
 from .combat import Combatant, MeleeAttack, resolve_melee
+from .content import ItemDatabase
+from .encounter import award_loot_for, collect_nearby
 from .enemy import Enemy
+from .inventory import Inventory
+from .loot import Pickup
 from .intent import Intent
 from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
 from .vec import MILLI, Vec2
@@ -64,6 +71,20 @@ class Sim:
     vitals: Vitals = field(default_factory=Vitals)
     #: The swing currently in flight, if any.
     swing: MeleeAttack | None = None
+    #: Loot on the ground, the player's bag, and the table that rolls drops.
+    pickups: list[Pickup] = field(default_factory=list)
+    blocked_pickups: list[Pickup] = field(default_factory=list)
+    inventory: Inventory | None = None
+    items: ItemDatabase | None = None
+    rng: random.Random | None = None
+    award_loot: bool = True
+    #: Boss fight, when this sim is a boss arena.
+    boss: BossFight | None = None
+    boss_loot_table: str = "boss_forest_guardian"
+    #: Internal books: which corpses/ bosses already paid out, and whose death
+    #: has already been announced.
+    _loot_awarded: set[int] = field(default_factory=set)
+    _death_seen: set[int] = field(default_factory=set)
 
     def place_player_at_tile(self, tile_x: int, tile_y: int) -> None:
         """Move the player to the centre of a tile. Test/scenario helper only.
@@ -101,7 +122,9 @@ class Sim:
             self.events.append("interacted")
 
         self.player.tick_dash()
+        self.events.extend(self._step_boss())
         self._advance_combat()
+        self.events.extend(self._collect_loot())
 
         self.anim.update(1.0 / float(TICK_RATE), self.player.moving, self.player.facing)
         self.tick += 1
@@ -136,6 +159,58 @@ class Sim:
         self.player.sprinting = True
         self.events.append("sprinting")
         return True
+
+    def _step_boss(self) -> list[str]:
+        """Advance the boss and let its landed patterns hit the player.
+
+        Same rule as P7-07: damage is read from the telegraph *before* ticking,
+        because `BossFight.tick` clears it on the landing frame.
+        """
+        boss = self.boss
+        if boss is None:
+            return []
+        pending = boss.telegraph.damage if boss.telegraph is not None else 0
+        events = boss.tick(self.player.pos)
+        landed = [e for e in events if e.startswith("boss_attack_")]
+        if not landed:
+            if boss.defeated and "boss_defeated" not in self.events:
+                events.append("boss_defeated")
+            return events
+        if pending <= 0:
+            raise ValueError(
+                "a boss attack landed with no telegraph damage; damage must be "
+                "read before tick()"
+            )
+        lost = self.vitals.take_damage(pending)
+        events.extend(self.vitals.events)
+        if lost > 0:
+            events.append("player_damaged")
+        if not self.vitals.alive:
+            events.append("player_died")
+        return events
+
+    def _award_enemy_loot(self, enemy: Enemy) -> list[str]:
+        """Roll a dead enemy's table, once, using the shared helper."""
+        if not self.award_loot:
+            return []
+        if self.items is None or self.rng is None:
+            raise ValueError(
+                "loot is enabled but items/rng are missing; pass both or set "
+                "award_loot=False"
+            )
+        drops = award_loot_for(enemy, self.items, self.rng, self._loot_awarded)
+        self.pickups.extend(drops)
+        if not drops:
+            return ["enemy_dropped_nothing"]
+        return ["enemy_dropped_" + d.item_id for d in drops]
+
+    def _collect_loot(self) -> list[str]:
+        if self.inventory is None:
+            return []
+        self.pickups, events = collect_nearby(
+            self.pickups, self.player.pos, self.inventory, self.blocked_pickups
+        )
+        return events
 
     def _try_dash(self, intent: Intent) -> None:
         """Start a dash if it is affordable and legal, otherwise say why.
@@ -197,9 +272,20 @@ class Sim:
 
         for enemy in self.enemies:
             if not enemy.body.vitals.alive:
+                # A corpse killed by the player's swing still pays, exactly once.
+                # The bookkeeping set is separate from `_loot_awarded` because loot
+                # may be disabled entirely, and a disabled payout must still announce
+                # the death exactly once instead of screaming it every tick.
+                if id(enemy) not in self._death_seen:
+                    self._death_seen.add(id(enemy))
+                    self.events.append("enemy_died")
+                    self.events.extend(self._award_enemy_loot(enemy))
                 continue
             enemy_events = enemy.tick(self.player.pos, self.world)
             self.events.extend(enemy_events)
+            if "enemy_died" in enemy_events:
+                self._death_seen.add(id(enemy))
+                self.events.extend(self._award_enemy_loot(enemy))
             if "enemy_attack_lands" in enemy_events:
                 lost = self.vitals.take_damage(enemy.profile.damage)
                 self.events.extend(self.vitals.events)
@@ -254,6 +340,9 @@ class Sim:
             "health": self.vitals.health,
             "alive": self.vitals.alive,
             "enemies_alive": sum(1 for e in self.enemies if e.body.vitals.alive),
+            "stamina": self.vitals.stamina,
+            "pickups_on_ground": len(self.pickups),
+            "boss_defeated": bool(self.boss.defeated) if self.boss else False,
         }
 
     def trace_hash(self) -> str:

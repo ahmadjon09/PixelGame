@@ -19,6 +19,8 @@ from tools.aether_sim.sim import Sim
 from tools.aether_sim.vec import MILLI, Vec2
 from tools.aether_sim.world import TILE_MILLI
 
+from _sim_helpers import with_loot
+
 
 def _swing_tick() -> Intent:
     return Intent(actions=frozenset({"attack"}))
@@ -27,7 +29,7 @@ def _swing_tick() -> Intent:
 def _sim_with_enemy(enemy: Enemy) -> Sim:
     sim = Sim()
     sim.enemies = [enemy]
-    return sim
+    return with_loot(sim)
 
 
 def test_attack_intent_creates_a_real_swing() -> None:

@@ -21,6 +21,8 @@ from tools.aether_sim.sim import Sim
 from tools.aether_sim.vec import MILLI, Vec2
 from tools.aether_sim.world import TILE_MILLI
 
+from _sim_helpers import with_loot
+
 
 def _profile(**overrides) -> EnemyProfile:
     base = dict(
@@ -78,7 +80,7 @@ def test_melee_fight_is_winnable_against_a_slime() -> None:
     Before the range fix this loop could not win at any length, because the
     slime dealt damage from outside the player's reach.
     """
-    sim = Sim()
+    sim = with_loot(Sim())
     start = sim.player.pos
     sim.player.facing = Vec2(1, 0)
     slime = spawn("slime", Vec2(start.x + 5 * TILE_MILLI, start.y), body_id=41)
@@ -96,7 +98,7 @@ def test_melee_fight_is_winnable_against_a_slime() -> None:
 
 
 def test_the_player_survives_a_single_slime_but_not_for_free() -> None:
-    sim = Sim()
+    sim = with_loot(Sim())
     start = sim.player.pos
     sim.player.facing = Vec2(1, 0)
     sim.enemies = [spawn("slime", Vec2(start.x + 5 * TILE_MILLI, start.y), body_id=42)]
