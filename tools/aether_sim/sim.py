@@ -14,9 +14,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .animation import AnimState
+from .combat import Combatant, MeleeAttack, resolve_melee
+from .enemy import Enemy
 from .intent import Intent
 from .player import TICK_RATE, Player
 from .vec import MILLI, Vec2
+from .vitals import Vitals
 from .world import TILE_MILLI, World
 
 #: Default world used by scenarios: a room with two pillars and a wall.
@@ -55,6 +58,12 @@ class Sim:
     anim: AnimState = field(default_factory=AnimState)
     tick: int = 0
     events: list[str] = field(default_factory=list)
+    #: Enemies in the world. Empty means a pure movement scenario.
+    enemies: list[Enemy] = field(default_factory=list)
+    #: The player's health. Only ticked when there is something that can hurt them.
+    vitals: Vitals = field(default_factory=Vitals)
+    #: The swing currently in flight, if any.
+    swing: MeleeAttack | None = None
 
     def place_player_at_tile(self, tile_x: int, tile_y: int) -> None:
         """Move the player to the centre of a tile. Test/scenario helper only.
@@ -83,13 +92,62 @@ class Sim:
         self.player.apply(intent, resolved)
 
         if intent.has_attack:
-            self.events.append("attacked")
+            self._begin_swing()
         if intent.has_interact:
             self.events.append("interacted")
+
+        self._advance_combat()
 
         self.anim.update(1.0 / float(TICK_RATE), self.player.moving, self.player.facing)
         self.tick += 1
         return list(self.events)
+
+    # -- combat --------------------------------------------------------------
+
+    def _player_combatant(self) -> Combatant:
+        """The player as a hittable body, built fresh so position is always current."""
+        return Combatant(name="player", vitals=self.vitals, pos=self.player.pos, body_id=0)
+
+    def _begin_swing(self) -> None:
+        """Start a melee swing, or report why it did not start.
+
+        Refusing silently would be the worst option: the player presses attack and
+        nothing happens with no feedback.
+        """
+        if self.swing is not None and not self.swing.is_finished:
+            self.events.append("attack_refused_busy")
+            return
+        self.swing = MeleeAttack(facing=self.player.facing)
+        self.events.append("attacked")
+
+    def _advance_combat(self) -> None:
+        """Tick the swing, apply its damage, then let enemies act."""
+        if self.swing is not None:
+            self.swing.tick()
+            if self.swing.is_active:
+                targets = [e.body for e in self.enemies if e.body.vitals.alive]
+                for hit in resolve_melee(self.swing, self.player.pos, targets):
+                    self.events.append("hit_" + hit.name)
+
+        if not self.enemies:
+            return
+        if not self.vitals.alive:
+            self.events.append("player_dead")
+            return
+
+        self.vitals.tick()
+        for enemy in self.enemies:
+            if not enemy.body.vitals.alive:
+                continue
+            enemy_events = enemy.tick(self.player.pos, self.world)
+            self.events.extend(enemy_events)
+            if "enemy_attack_lands" in enemy_events:
+                lost = self.vitals.take_damage(enemy.profile.damage)
+                self.events.extend(self.vitals.events)
+                if lost > 0:
+                    self.events.append("player_damaged")
+                if not self.vitals.alive:
+                    self.events.append("player_died")
 
     def _resolve_move(self, delta: Vec2) -> Vec2:
         """Move per axis, cancelling each axis independently on collision.
@@ -134,6 +192,9 @@ class Sim:
             "player": self.player.to_dict(),
             "anim": self.anim.to_dict(),
             "events": list(self.events),
+            "health": self.vitals.health,
+            "alive": self.vitals.alive,
+            "enemies_alive": sum(1 for e in self.enemies if e.body.vitals.alive),
         }
 
     def trace_hash(self) -> str:

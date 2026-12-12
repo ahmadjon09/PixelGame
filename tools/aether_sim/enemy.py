@@ -170,6 +170,12 @@ class Enemy:
         if self.spawn_pos is None:
             self.spawn_pos = self.body.pos
 
+        # The enemy body owns the same Vitals as the player, so it also has i-frames
+        # after being hit. Nobody ticked them, which meant one hit granted permanent
+        # immunity: an enemy could be struck once and then never damaged again for the
+        # rest of the game. Ticking the body here is what makes a second hit possible.
+        self.body.vitals.tick()
+
         self.state_ticks += 1
         if self.cooldown > 0:
             self.cooldown -= 1

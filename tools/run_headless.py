@@ -222,6 +222,42 @@ def _scenario_boss_damage() -> dict[str, Any]:
     }
 
 
+def _scenario_sim_combat() -> dict[str, Any]:
+    """Fight inside the real simulation, not a test rig (P4-02).
+
+    The player swings at a slime while a treant hits back. Everything here runs
+    through Sim.step - the same loop the movement scenarios use.
+    """
+    from tools.aether_sim.enemy import spawn
+    from tools.aether_sim.intent import Intent
+    from tools.aether_sim.sim import Sim
+    from tools.aether_sim.vec import Vec2
+    from tools.aether_sim.world import TILE_MILLI
+
+    sim = Sim()
+    start = sim.player.pos
+    sim.player.facing = Vec2(1, 0)
+    slime = spawn("slime", Vec2(start.x + TILE_MILLI, start.y), body_id=21)
+    slime.body.vitals.health = 12
+    slime.body.vitals.max_health = 12
+    treant = spawn("treant", Vec2(start.x - 2 * MILLI, start.y), body_id=22)
+    sim.enemies = [slime, treant]
+
+    attack = Intent(actions=frozenset({"attack"}))
+    for _ in range(240):
+        sim.step(attack)
+        if not slime.body.vitals.alive:
+            break
+
+    return {
+        "slime_alive": slime.body.vitals.alive,
+        "player_health": sim.vitals.health,
+        "player_alive": sim.vitals.alive,
+        "swing_created": sim.swing is not None,
+        "enemies_alive": sim.snapshot()["enemies_alive"],
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -232,6 +268,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "encounter": _scenario_encounter,
     "loot": _scenario_loot,
     "boss_damage": _scenario_boss_damage,
+    "sim_combat": _scenario_sim_combat,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -242,6 +279,12 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
+    "sim_combat": lambda r: (
+        r["slime_alive"] is False
+        and r["swing_created"] is True
+        # The treant stands on the player, so a real fight must cost health.
+        and r["player_health"] < 100
+    ),
     "loot": lambda r: r["death_seen"] and len(r["pickups"]) >= 1 and r["bag_total"] >= 1,
     "boss_damage": lambda r: (
         r["player_health"] < 100
