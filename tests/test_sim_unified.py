@@ -127,11 +127,54 @@ def test_boss_patterns_damage_the_player_in_the_sim() -> None:
 
 def test_boss_defeat_is_reported_by_the_sim() -> None:
     sim = _boss_sim()
+    sim.award_loot = False  # this test is about the event, not the payout
     assert sim.boss is not None
     apply_damage(sim.boss, 10_000)
     events = sim.step(Intent())
     assert "boss_defeated" in events
     assert sim.snapshot()["boss_defeated"] is True
+
+
+def test_boss_death_pays_out_inside_the_sim() -> None:
+    """The last piece of the merge: SIm used to report the victory and drop nothing."""
+    sim = _boss_sim()
+    sim.items = ITEMS
+    sim.rng = random.Random(11)
+    sim.inventory = Inventory(items=ITEMS, capacity=12)
+    assert sim.boss is not None
+
+    apply_damage(sim.boss, 10_000)
+    events = sim.step(Intent())
+
+    dropped = [e for e in events if e.startswith("boss_dropped_")]
+    assert dropped, f"the boss died and paid nothing: {events}"
+    assert events.count("boss_defeated") == 1
+
+    # Then collected, like any other loot. The player must be near the corpse:
+    # the boss stands at the arena centre, which is nowhere near the spawn point.
+    assert sim.boss is not None
+    sim.player.pos = sim.boss.body.pos
+    for _ in range(5):
+        sim.step(Intent())
+    assert sum(sim.inventory.count_of(i) for i in ITEMS.items) > 0, "boss loot was never collected"
+
+
+def test_boss_payout_happens_once_in_the_sim() -> None:
+    sim = _boss_sim()
+    sim.items = ITEMS
+    sim.rng = random.Random(12)
+    sim.inventory = Inventory(items=ITEMS, capacity=12)
+    assert sim.boss is not None
+    apply_damage(sim.boss, 10_000)
+
+    first = sim.step(Intent())
+    later: list[str] = []
+    for _ in range(30):
+        later.extend(sim.step(Intent()))
+
+    assert first.count("boss_defeated") == 1
+    assert "boss_defeated" not in later, "the victory was announced again"
+    assert not [e for e in later if e.startswith("boss_dropped_")]
 
 
 def test_sim_without_a_boss_does_not_touch_boss_state() -> None:

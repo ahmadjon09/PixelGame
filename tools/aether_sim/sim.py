@@ -22,7 +22,7 @@ from .content import ItemDatabase
 from .encounter import award_loot_for, collect_nearby
 from .enemy import Enemy
 from .inventory import Inventory
-from .loot import Pickup
+from .loot import Pickup, roll_for
 from .intent import Intent
 from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
 from .vec import MILLI, Vec2
@@ -171,10 +171,11 @@ class Sim:
             return []
         pending = boss.telegraph.damage if boss.telegraph is not None else 0
         events = boss.tick(self.player.pos)
+        if boss.defeated:
+            events.extend(self._award_boss_loot())
+
         landed = [e for e in events if e.startswith("boss_attack_")]
         if not landed:
-            if boss.defeated and "boss_defeated" not in self.events:
-                events.append("boss_defeated")
             return events
         if pending <= 0:
             raise ValueError(
@@ -187,6 +188,33 @@ class Sim:
             events.append("player_damaged")
         if not self.vitals.alive:
             events.append("player_died")
+        return events
+
+    def _award_boss_loot(self) -> list[str]:
+        """Pay the boss table once, on the frame the fight is won.
+
+        `BossFight.defeated` has a single writer, so the guard set here only has to
+        stop the *payout* from repeating on later ticks.
+        """
+        boss = self.boss
+        if boss is None or id(boss) in self._loot_awarded:
+            return []
+        if not self.award_loot:
+            return ["boss_defeated"]
+        if self.items is None or self.rng is None:
+            raise ValueError(
+                "boss loot is enabled but items/rng are missing; pass both or set "
+                "award_loot=False"
+            )
+        self._loot_awarded.add(id(boss))
+        drops = roll_for(self.boss_loot_table, self.rng, self.items)
+        for drop in drops:
+            drop.pos = boss.body.pos
+        self.pickups.extend(drops)
+        events = ["boss_defeated"]
+        if not drops:
+            events.append("boss_dropped_nothing")
+        events.extend("boss_dropped_" + d.item_id for d in drops)
         return events
 
     def _award_enemy_loot(self, enemy: Enemy) -> list[str]:
