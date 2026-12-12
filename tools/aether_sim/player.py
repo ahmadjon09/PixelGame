@@ -64,6 +64,8 @@ class Player:
     #: Ticks of dash movement still owed, and ticks until another dash is allowed.
     dash_ticks_left: int = 0
     dash_cooldown: int = 0
+    #: True on ticks the player actually spent stamina to move faster.
+    sprinting: bool = False
 
     @property
     def is_dashing(self) -> bool:
@@ -93,10 +95,16 @@ class Player:
         if self.dash_cooldown > 0:
             self.dash_cooldown -= 1
 
-    def desired_delta(self, intent: Intent) -> Vec2:
+    @property
+    def is_sprinting(self) -> bool:
+        return self.sprinting
+
+    def desired_delta(self, intent: Intent, sprinting: bool = False) -> Vec2:
         """Velocity for this tick implied by ``intent``.
 
         Diagonal movement is normalised so it is not faster than axis movement.
+        Sprinting is a movement mode, not an action: the caller decides whether the
+        player can afford it, so this stays a pure calculation.
         """
         if self.is_dashing:
             # A dash keeps its direction for its whole duration; letting the player
@@ -111,7 +119,8 @@ class Player:
         if raw.is_zero():
             return Vec2(0, 0)
         unit = raw.normalised_milli()
-        step = speed_per_tick(self.speed_milli_per_sec)
+        speed = SPRINT_SPEED_MILLI_PER_SEC if sprinting else self.speed_milli_per_sec
+        step = speed_per_tick(speed)
         return Vec2(_scale(unit.x, step), _scale(unit.y, step))
 
     def apply(self, intent: Intent, delta: Vec2) -> None:

@@ -303,6 +303,47 @@ def _scenario_dash() -> dict[str, Any]:
     }
 
 
+def _scenario_sprint() -> dict[str, Any]:
+    """Sprint mode: faster than walking, drains stamina, refusals reported (P4-05)."""
+    from tools.aether_sim.intent import Intent
+    from tools.aether_sim.sim import Sim
+
+    def run(sprint: bool, ticks: int) -> tuple[int, int, int]:
+        sim = Sim()
+        sim.place_player_at_tile(2, 9)
+        start = sim.player.pos.x
+        stamina_before = sim.vitals.stamina
+        intent = (
+            Intent(move_x=1, actions=frozenset({"sprint"}))
+            if sprint
+            else Intent(move_x=1)
+        )
+        for _ in range(ticks):
+            sim.step(intent)
+        return (
+            sim.player.pos.x - start,
+            stamina_before - sim.vitals.stamina,
+            sim.tick,
+        )
+
+    sprint_dist, sprint_spent, _ = run(True, 30)
+    walk_dist, walk_spent, _ = run(False, 30)
+
+    empty = Sim()
+    empty.place_player_at_tile(2, 9)
+    empty.vitals.stamina = 0
+    refused = empty.step(Intent(move_x=1, actions=frozenset({"sprint"})))
+
+    return {
+        "sprint_distance": sprint_dist,
+        "walk_distance": walk_dist,
+        "ratio": round(sprint_dist / walk_dist, 2) if walk_dist else 0.0,
+        "sprint_stamina_spent": sprint_spent,
+        "walk_stamina_spent": walk_spent,
+        "refused_without_stamina": "sprint_refused_stamina" in refused,
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -315,6 +356,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "boss_damage": _scenario_boss_damage,
     "sim_combat": _scenario_sim_combat,
     "dash": _scenario_dash,
+    "sprint": _scenario_sprint,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -325,6 +367,12 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
+    "sprint": lambda r: (
+        r["ratio"] > 1.3
+        and r["sprint_stamina_spent"] > 0
+        and r["walk_stamina_spent"] == 0
+        and r["refused_without_stamina"] is True
+    ),
     "dash": lambda r: (
         r["dash_tiles"] > r["walk_tiles_same_ticks"] * 2
         and r["cooldown_refused"] is True

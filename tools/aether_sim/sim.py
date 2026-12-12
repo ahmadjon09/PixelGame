@@ -90,7 +90,8 @@ class Sim:
         if "dash" in intent.actions:
             self._try_dash(intent)
 
-        delta = self.player.desired_delta(intent)
+        sprinting = self._resolve_sprint(intent)
+        delta = self.player.desired_delta(intent, sprinting=sprinting)
         resolved = self._resolve_move(delta)
         self.player.apply(intent, resolved)
 
@@ -111,6 +112,30 @@ class Sim:
     def _player_combatant(self) -> Combatant:
         """The player as a hittable body, built fresh so position is always current."""
         return Combatant(name="player", vitals=self.vitals, pos=self.player.pos, body_id=0)
+
+    def _resolve_sprint(self, intent: Intent) -> bool:
+        """Decide whether this tick is a sprint tick, and charge stamina for it.
+
+        A sprint is a *held* mode, unlike dash: the intent says "sprint" every tick
+        the key is down. It is denied when the player is standing still (nothing to
+        sprint into), dashing, dead, or out of stamina - and the denial is reported
+        so the HUD can flash the bar instead of silently ignoring the key.
+        """
+        self.player.sprinting = False
+        if "sprint" not in intent.actions:
+            return False
+        if intent.move_x == 0 and intent.move_y == 0:
+            self.events.append("sprint_refused_standing_still")
+            return False
+        if self.player.is_dashing:
+            self.events.append("sprint_refused_dashing")
+            return False
+        if not self.vitals.can_sprint:
+            self.events.append("sprint_refused_stamina")
+            return False
+        self.player.sprinting = True
+        self.events.append("sprinting")
+        return True
 
     def _try_dash(self, intent: Intent) -> None:
         """Start a dash if it is affordable and legal, otherwise say why.
@@ -161,13 +186,15 @@ class Sim:
                 for hit in resolve_melee(self.swing, self.player.pos, targets):
                     self.events.append("hit_" + hit.name)
 
-        if not self.enemies:
-            return
         if not self.vitals.alive:
             self.events.append("player_dead")
             return
 
-        self.vitals.tick()
+        # Vitals must tick on every frame, not only when an enemy exists: stamina
+        # regen and i-frames are player systems, and gating them on "is there a
+        # monster nearby" would freeze the stamina bar in an empty room.
+        self.vitals.tick(sprinting=self.player.sprinting)
+
         for enemy in self.enemies:
             if not enemy.body.vitals.alive:
                 continue
