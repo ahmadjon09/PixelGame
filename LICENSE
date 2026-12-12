@@ -1,0 +1,35 @@
+MIT License
+
+Copyright (c) 2026 ahmadjon09
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------------------------
+SCOPE NOTE — read this before reusing anything from this repository.
+
+This MIT license covers SOURCE CODE and DOCUMENTATION in this repository only.
+
+It does NOT cover game assets (art, audio, fonts, tilesets). Every asset has
+its own licence, recorded with author, source URL, licence name and date in
+`assets/CREDITS.md`. Some assets may require attribution, and some may be
+CC0/public domain. Check `assets/CREDITS.md` per file before redistribution.
+
+Story, character names, and world setting ("AETHERFALL: Echoes of the
+Shattered Heart") are original works of the project author.
+---------------------------------------------------------------------------
