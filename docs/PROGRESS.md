@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **581 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **624 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -64,8 +64,9 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-02 | GDScript porti boshlandi: `Vec2i` | ✅ logic (B-01) | gdlint toza; endi **raqamli** parity | PR #47, `docs/verification/P1-02.md` |
 | P1-03 | `Vitals` porti + **faylni yurgizadigan** parity | ✅ logic (B-01) | 86 test; `assert` release’da o‘chishi topildi | `docs/verification/P1-03.md` |
 | P1-04 | `MeleeAttack` porti: yoy geometriyasi | ✅ logic (B-01) | 33 test, 12 000 ta holat; **o‘lik qo‘riqchi** topildi | `docs/verification/P1-04.md` |
+| P1-05 | Separation (itarish) porti; `sight` yarmi | ✅ logic (B-01) | 41 test; `//` va `/` farqi + chegara | `docs/verification/P1-05.md` |
 
-**Har bir qator:** `python -m pytest` → **581 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
+**Har bir qator:** `python -m pytest` → **624 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
@@ -111,9 +112,9 @@ Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faq
 
 1. **`Encounter` ni o'chirish** — endi u `Sim` ustida yupqa adapter (PR #43), lekin 45 test hali
    u orqali ishlaydi. O'chirish = o'sha testlarni `Sim` ga to'g'ridan-to'g'ri qayta yozish.
-2. **GDScript porti davom etishi** — `Vec2i`, `Vitals`, `MeleeAttack` tayyor; `enemy`,
-   `sim`, `world` hali faqat Python. `tests/gd_subset.py` endi blok darajasida tarjima
-   qiladi: `for`, `while`, `enum`, `Vector2i`, `Array` (P1-03, P1-04).
+2. **GDScript porti davom etishi** — `Vec2i`, `Vitals`, `MeleeAttack`, `separate` tayyor;
+   `world`, `enemy`, `sim` hali faqat Python. **`world` eng katta to‘siq**: usiz
+   `has_line_of_sight`, `enemy`, `sim` portlanmaydi (P1-05).
 8. **`gd_subset.py` cheklangan** — `for`, `match`, `Array` metodlari qo‘llanmaydi va
    **xato ko‘taradi**. Keyingi port shu tarjimonni kengaytirishni talab qiladi.
 3. NPC uchun dialog oynasi (mantiq bor, ko'rinish yo'q — B-02).
