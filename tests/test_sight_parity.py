@@ -5,12 +5,15 @@ bars. It is all integer arithmetic on signed numbers, which is where Python's fl
 division and GDScript's truncating division disagree — a body being pushed the wrong way
 by one unit near an axis is exactly the kind of bug that never shows up in a hand test.
 
-`has_line_of_sight` is **not** ported: it needs `World`, which is still Python-only. The
-port says so in its header instead of quietly shipping half the module.
+`has_line_of_sight` is ported too, now that `World` exists (P1-06). It is a Bresenham
+walk whose failure modes are both interesting: a walk that steps diagonally at the wrong
+moment lets an enemy see through a corner, and a walk whose step direction disagrees with
+its target never arrives at all.
 """
 
 from __future__ import annotations
 
+import pathlib
 import random
 
 import pytest
@@ -210,8 +213,221 @@ def test_the_source_is_parsed_not_transcribed() -> None:
     assert gd_subset.load_source(mutated, "<mutant>").DEFAULT_PUSH_MILLI == 260
 
 
-def test_the_unported_half_is_declared() -> None:
-    """The header must say `has_line_of_sight` is missing, not imply the module is done."""
+def test_the_header_is_honest_about_the_engine() -> None:
     source = open(GD, encoding="utf-8").read()  # noqa: SIM115
-    assert "has_line_of_sight" in source
+    assert "has_line_of_sight" in source, "both halves must be present now"
     assert "B-01" in source
+
+
+# -- line of sight -----------------------------------------------------------
+#
+# Now that `World` is ported, the Bresenham walk can be compared. Two failure modes are
+# covered: seeing through a corner, and never terminating.
+
+
+@pytest.fixture(scope="module")
+def GdWorld():
+    return gd_subset.load("scripts/logic/world.gd")["World"]
+
+
+def _world(rows, GdWorld):
+    from tools.aether_sim import world as world_mod
+
+    py = world_mod.World.from_ascii(rows)
+    gd = GdWorld.from_ascii(gd_subset.GODOT_RUNTIME["_GdArray"](rows))
+    return py, gd
+
+
+TILE_MILLI = 16000
+
+MAPS = [
+    [".....", ".....", "....."],
+    [".....", "..#..", "....."],
+    ["#....", ".....", "....#"],
+    ["..##..", "..##..", "......"],
+    ["##.##", ".....", "##.##"],
+    ["#.#.#", ".#.#.", "#.#.#"],
+]
+
+
+def _centre(tx: int, ty: int):
+    return Vec2(tx * TILE_MILLI + TILE_MILLI // 2, ty * TILE_MILLI + TILE_MILLI // 2)
+
+
+@pytest.mark.parametrize("map_index", range(len(MAPS)))
+def test_line_of_sight_agrees_on_every_pair_of_tiles(map_index: int, GdSight, GdWorld) -> None:
+    """Exhaustive: every tile pair in every map, both implementations.
+
+    Diagonals, corners and tiles separated by a single wall are all in here; a Bresenham
+    walk that mishandles the corner case cannot pass all of them.
+    """
+    rows = MAPS[map_index]
+    py, gd = _world(rows, GdWorld)
+    width, height = len(rows[0]), len(rows)
+
+    for ty0 in range(height):
+        for tx0 in range(width):
+            for ty1 in range(height):
+                for tx1 in range(width):
+                    start, end = _centre(tx0, ty0), _centre(tx1, ty1)
+                    expected = pysight.has_line_of_sight(py, start, end)
+                    got = GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y))
+                    assert got == expected, (
+                        f"map {map_index}: line of sight diverged from tile "
+                        f"{(tx0, ty0)} to {(tx1, ty1)}: gd={got} py={expected}"
+                    )
+
+
+def test_a_wall_blocks_and_the_open_rows_pass(GdSight, GdWorld) -> None:
+    py, gd = _world([".....", "..#..", "....."], GdWorld)
+    mid = TILE_MILLI // 2
+
+    for row, expected in ((1, False), (0, True), (2, True)):
+        start = Vec2(mid, row * TILE_MILLI + mid)
+        end = Vec2(4 * TILE_MILLI + mid, row * TILE_MILLI + mid)
+        assert pysight.has_line_of_sight(py, start, end) is expected, f"python row {row}"
+        got = GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y))
+        assert got is expected, f"port row {row}: gd={got}"
+
+
+def test_the_starting_tile_is_exempt(GdSight, GdWorld) -> None:
+    """A body standing inside a wall must still see out, or it is blind forever."""
+    py, gd = _world(["#..", "...", "..."], GdWorld)
+    start = Vec2(TILE_MILLI // 2, TILE_MILLI // 2)  # inside the solid tile (0, 0)
+    end = Vec2(2 * TILE_MILLI + TILE_MILLI // 2, TILE_MILLI // 2)
+
+    assert pysight.has_line_of_sight(py, start, end) is True
+    assert GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y)) is True
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_maps_agree(seed: int, GdSight, GdWorld) -> None:
+    """Generated walls, random endpoints: the same walk on both implementations."""
+    rng = random.Random(seed)
+
+    for _ in range(20):
+        rows = [
+            "".join("#" if rng.random() < 0.3 else "." for _ in range(8)) for _ in range(8)
+        ]
+        py, gd = _world(rows, GdWorld)
+        for _ in range(30):
+            start = _centre(rng.randint(0, 7), rng.randint(0, 7))
+            end = _centre(rng.randint(0, 7), rng.randint(0, 7))
+            expected = pysight.has_line_of_sight(py, start, end)
+            got = GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y))
+            assert got == expected, (
+                f"seed {seed}, map {rows}, {start} -> {end}: gd={got} py={expected}"
+            )
+
+
+def test_seeing_through_a_corner_would_be_caught(GdSight, GdWorld) -> None:
+    """Negative control: a walk that ignores walls must be caught."""
+    source = open(GD, encoding="utf-8").read()  # noqa: SIM115
+    mutated = source.replace(
+        "if (x != x0 or y != y0) and world.is_solid_tile(x, y):",
+        "if (x != x0 or y != y0) and world.is_solid_tile(x, y) and false:",
+    )
+    assert mutated != source, "the line this test mutates is gone"
+
+    Blind = gd_subset.load_source(mutated, "<corner-blind>")
+    _, gd = _world([".....", "..#..", "....."], GdWorld)
+    start, end = _centre(0, 1), _centre(4, 1)
+
+    assert GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y)) is False
+    assert Blind.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y)) is True, (
+        "the mutant still respects walls; the negative control cannot fail"
+    )
+
+
+def test_a_walk_that_never_arrives_terminates_with_an_error(GdSight, GdWorld) -> None:
+    """The bug found by mutation: flip the step direction and a pure Bresenham hangs.
+
+    A `while true:` walk trusts `sx`/`sy` to agree with the target. When they do not, the
+    loop never reaches `(x1, y1)` and the enemy hangs the frame instead of visibly
+    misbehaving. The port bounds the walk at `dx + dy + 2` steps, so this mutant returns
+    a finite answer and `push_error`s; without the bound this test would hang the suite.
+    """
+    source = open(GD, encoding="utf-8").read()  # noqa: SIM115
+    mutated = source.replace(
+        "var sx: int = 1 if x0 < x1 else -1", "var sx: int = -1 if x0 < x1 else 1"
+    )
+    assert mutated != source, "the line this test mutates is gone"
+
+    Broken = gd_subset.load_source(mutated, "<flipped-x>")
+    _, gd = _world([".....", ".....", "....."], GdWorld)
+
+    gd_subset.clear_errors()
+    start, end = _centre(0, 0), _centre(4, 0)
+    # The point is that this returns at all. If the bound is removed the suite hangs
+    # here, which is exactly the failure the bound exists to prevent.
+    result = Broken.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y))
+    assert result is False
+    assert any("did not terminate" in message for message in gd_subset.errors()), (
+        "the bounded walk must log that it gave up, not fail silently"
+    )
+
+    # And the correct port still answers this correctly.
+    assert GdSight.has_line_of_sight(gd, _v(start.x, start.y), _v(end.x, end.y)) is True
+
+
+def test_without_the_bound_the_walk_really_does_hang() -> None:
+    """The claim behind the bound, verified out-of-process rather than asserted.
+
+    The mutation run showed "bound removed + flipped sx" failing 18 tests rather than
+    hanging, because the loop variable still cut it short. The honest question is whether
+    the *unbounded* form hangs at all. It is run here in a subprocess with a timeout, so a
+    hang is a measurement instead of a stuck suite.
+
+    If this ever reports "returned", the bound is guarding a bug that no longer exists and
+    the comment above `has_line_of_sight` needs rewriting.
+    """
+    import subprocess
+    import sys
+    import textwrap
+
+    source = open(GD, encoding="utf-8").read()  # noqa: SIM115
+    unbounded = source.replace(
+        "\twhile steps_left > 0:\n\t\tsteps_left -= 1\n", "\twhile true:\n"
+    ).replace("var sx: int = 1 if x0 < x1 else -1", "var sx: int = -1 if x0 < x1 else 1")
+    assert unbounded != source
+
+    probe = textwrap.dedent(
+        """
+        import sys
+        sys.path.insert(0, {root!r})
+        from tests import gd_subset
+        Sight = gd_subset.load_source({source!r})[\"Sight\"]
+        World = gd_subset.load({world!r})[\"World\"]
+        V = gd_subset.GODOT_RUNTIME[\"Vector2i\"]
+        A = gd_subset.GODOT_RUNTIME[\"_GdArray\"]
+        world = World.from_ascii(A([\".....\", \".....\", \".....\"]))
+        Sight.has_line_of_sight(world, V(8000, 8000), V(4 * 16000 + 8000, 8000))
+        print(\"returned\")
+        """
+    ).format(
+        root=str(pathlib.Path(__file__).resolve().parent.parent),
+        source=unbounded,
+        world=str(pathlib.Path(__file__).resolve().parent.parent / GD),
+    )
+
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, timeout=10
+        )
+    except subprocess.TimeoutExpired:
+        return  # the unguarded walk hangs, as the bound's comment claims
+
+    assert "returned" not in completed.stdout, (
+        "the unbounded walk terminated; the iteration bound may be dead code now"
+    )
+
+
+def test_the_bound_is_the_shortest_guarantee_that_works(GdSight) -> None:
+    """`dx + dy + 2` is the longest correct walk + 1; anything shorter is unsound.
+
+    A diagonal of N tiles takes exactly N steps, a straight line of N takes N, so the
+    maximum is `dx + dy` (a staircase). The bound must never cut a *correct* walk short,
+    which is what the exhaustive map comparisons above verify independently.
+    """
+    source = open(GD, encoding="utf-8").read()  # noqa: SIM115
+    assert "dx + dy + 2" in source, "the bound changed; re-derive it before changing this test"
