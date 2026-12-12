@@ -15,8 +15,13 @@ from enum import Enum
 
 from .combat import Combatant, Telegraph
 from .sight import has_line_of_sight
+from .vitals import Vitals
 from .vec import MILLI, Vec2
 from .world import TILE_MILLI, World
+
+
+#: How many ticks a patrolling enemy stands at each waypoint before moving on.
+PATROL_PAUSE_TICKS: int = 30
 
 
 class AiError(ValueError):
@@ -46,8 +51,16 @@ class EnemyProfile:
     telegraph_ticks: int
     attack_cooldown_ticks: int
     recover_ticks: int
+    #: Optional patrol route as **offsets from the spawn point**, in milli-units.
+    #: Offsets rather than absolute positions because a profile is shared by every
+    #: enemy of that type: absolute waypoints would march every slime in the world
+    #: to the same corner of the map. Walked in order and reversed at the ends.
+    #: Empty means "stand still and look around".
+    patrol: tuple[Vec2, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.patrol and len(self.patrol) < 2:
+            raise AiError(f"{self.id}: a patrol needs at least two waypoints")
         if not self.id:
             raise AiError("profile needs an id")
         if self.sight_milli <= 0 or self.attack_range_milli <= 0:
@@ -71,6 +84,9 @@ PROFILES: dict[str, EnemyProfile] = {
         chase_speed_milli=1 * MILLI,      # ~1 px per tick
         damage=4, telegraph_ticks=10,
         attack_cooldown_ticks=40, recover_ticks=15,
+        # A slime oozes in a small circle around its patch of ground.
+        patrol=(Vec2(0, 0), Vec2(2 * TILE_MILLI, 0), Vec2(2 * TILE_MILLI, 2 * TILE_MILLI),
+                Vec2(0, 2 * TILE_MILLI)),
     ),
     "wolf": EnemyProfile(
         id="wolf",
@@ -79,6 +95,8 @@ PROFILES: dict[str, EnemyProfile] = {
         chase_speed_milli=3 * MILLI,      # ~3 px per tick, noticeably faster
         damage=7, telegraph_ticks=6,
         attack_cooldown_ticks=30, recover_ticks=10,
+        # A wolf runs a wider loop, which is what makes it feel like a hunter.
+        patrol=(Vec2(0, 0), Vec2(6 * TILE_MILLI, 0), Vec2(6 * TILE_MILLI, 3 * TILE_MILLI)),
     ),
     "treant": EnemyProfile(
         id="treant",
@@ -87,8 +105,23 @@ PROFILES: dict[str, EnemyProfile] = {
         chase_speed_milli=1 * MILLI,
         damage=14, telegraph_ticks=20,
         attack_cooldown_ticks=60, recover_ticks=30,
+        # A treant barely moves, so its route is short and slow.
+        patrol=(Vec2(0, 0), Vec2(3 * TILE_MILLI, 0)),
     ),
 }
+
+
+def spawn(profile_id: str, pos: Vec2, body_id: int = 0) -> Enemy:
+    """Create an enemy of ``profile_id`` at ``pos`` with its patrol anchored there."""
+    try:
+        profile = PROFILES[profile_id]
+    except KeyError:
+        raise AiError(f"unknown enemy profile {profile_id!r}") from None
+    return Enemy(
+        profile=profile,
+        body=Combatant(name=profile_id, vitals=Vitals(), pos=pos, body_id=body_id),
+        spawn_pos=pos,
+    )
 
 
 @dataclass(slots=True)
@@ -103,6 +136,14 @@ class Enemy:
     telegraph: Telegraph | None = None
     #: Last position where the player was seen; used to keep chasing briefly.
     last_known: Vec2 = field(default_factory=lambda: Vec2(0, 0))
+    #: Index of the waypoint the enemy is walking toward.
+    patrol_index: int = 0
+    #: +1 walks the route forward, -1 walks it back (ping-pong).
+    patrol_direction: int = 1
+    #: Ticks spent waiting at a waypoint before moving on.
+    patrol_pause: int = 0
+    #: Where this body started, so patrol offsets can be resolved per instance.
+    spawn_pos: Vec2 | None = None
 
     def tick(self, player_pos: Vec2, world: World | None = None) -> list[str]:
         """Advance one tick. Returns events the presentation layer must show.
@@ -119,6 +160,9 @@ class Enemy:
                 self.state = AiState.DEAD
                 events.append("enemy_died")
             return events
+
+        if self.spawn_pos is None:
+            self.spawn_pos = self.body.pos
 
         self.state_ticks += 1
         if self.cooldown > 0:
@@ -138,7 +182,11 @@ class Enemy:
                 events.append("enemy_spotted_player")
             elif self.state is AiState.IDLE and self.state_ticks > 60:
                 self._enter(AiState.PATROL)
+                self._begin_patrol()
                 events.append("enemy_patrolling")
+            elif self.state is AiState.PATROL:
+                # Walk the route only when the player has not been spotted.
+                events.extend(self._walk_patrol(world))
 
         elif self.state is AiState.CHASE:
             self.last_known = player_pos
@@ -180,6 +228,66 @@ class Enemy:
                 self._enter(AiState.CHASE if distance_sq <= self.profile.sight_milli ** 2 else AiState.IDLE)
 
         return events
+
+    def patrol_route(self) -> tuple[Vec2, ...]:
+        """The profile's offsets resolved against this body's spawn point."""
+        origin = self.spawn_pos if self.spawn_pos is not None else self.body.pos
+        return tuple(origin + offset for offset in self.profile.patrol)
+
+    def _begin_patrol(self) -> None:
+        """Start walking from the *next* waypoint, not the one under our feet.
+
+        An enemy usually spawns on its first waypoint. Without this it would
+        announce "reached waypoint" on the tick it starts patrolling and then
+        stand still for a pause it never earned.
+        """
+        route = self.patrol_route()
+        if len(route) < 2:
+            return
+        nearest = min(
+            range(len(route)),
+            key=lambda i: (route[i] - self.body.pos).length_sq(),
+        )
+        self.patrol_index = (nearest + 1) % len(route)
+        if nearest == len(route) - 1:
+            self.patrol_direction = -1
+
+    def _walk_patrol(self, world: World | None) -> list[str]:
+        """Move one step along the route. Never steps into a solid tile."""
+        route = self.patrol_route()
+        if len(route) < 2:
+            return []
+
+        if self.patrol_pause > 0:
+            self.patrol_pause -= 1
+            return []
+
+        target = route[self.patrol_index % len(route)]
+        offset = target - self.body.pos
+        step = self.profile.chase_speed_milli or 1
+
+        if offset.length_sq() <= step * step:
+            # Close enough: snap to the waypoint, then pause and pick the next.
+            self.body.pos = target
+            self.patrol_pause = PATROL_PAUSE_TICKS
+            last = len(route) - 1
+            if self.patrol_index >= last:
+                self.patrol_direction = -1
+            elif self.patrol_index <= 0:
+                self.patrol_direction = 1
+            self.patrol_index += self.patrol_direction
+            return ["enemy_reached_waypoint"]
+
+        move = Vec2(_clamp(offset.x, step), _clamp(offset.y, step))
+        candidate = self.body.pos + move
+        if world is not None:
+            radius = self.body.radius
+            if world.is_solid_at(candidate, radius):
+                # Blocked: skip to the next waypoint instead of grinding a wall.
+                self.patrol_index = (self.patrol_index + 1) % len(route)
+                return ["enemy_patrol_blocked"]
+        self.body.pos = candidate
+        return []
 
     def _enter(self, state: AiState) -> None:
         self.state = state
