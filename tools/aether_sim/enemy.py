@@ -111,8 +111,14 @@ PROFILES: dict[str, EnemyProfile] = {
 }
 
 
-def spawn(profile_id: str, pos: Vec2, body_id: int = 0) -> Enemy:
-    """Create an enemy of ``profile_id`` at ``pos`` with its patrol anchored there."""
+def spawn(profile_id: str, pos: Vec2, body_id: int) -> Enemy:
+    """Create an enemy of ``profile_id`` at ``pos`` with its patrol anchored there.
+
+    ``body_id`` is required: defaulting it to 0 made every spawned enemy share the
+    player's id, and "one hit per swing" bookkeeping then ignores the real target.
+    """
+    if body_id <= 0:
+        raise AiError("enemy body_id must be a positive, player-distinct id")
     try:
         profile = PROFILES[profile_id]
     except KeyError:
