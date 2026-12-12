@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "_comment": "Act I quest chain, Verdant Wilds. Source: docs/planning/KATTA_STORY_SOUND_VA_UI.md section 4 (V01-V05) and AGENT_QOSHIMCHA_VA_STORY.md section 4. ids are stable; never rename without a save migration.",
+  "quests": [
+    {
+      "id": "v01_beacon",
+      "title_key": "quest.v01.title",
+      "act": 1,
+      "objectives": [
+        {
+          "id": "leave_sanctuary",
+          "kind": "reach",
+          "target": "verdant_gate",
+          "description_key": "quest.v01.obj.leave_sanctuary"
+        },
+        {
+          "id": "speak_saro",
+          "kind": "talk_to",
+          "target": "npc_saro",
+          "description_key": "quest.v01.obj.speak_saro"
+        },
+        {
+          "id": "repair_beacon",
+          "kind": "reach",
+          "target": "beacon_panel",
+          "description_key": "quest.v01.obj.repair_beacon"
+        }
+      ],
+      "sets_flags": ["has_map", "met_saro"],
+      "next_quest": "v02_shards"
+    },
+    {
+      "id": "v02_shards",
+      "title_key": "quest.v02.title",
+      "act": 1,
+      "objectives": [
+        {
+          "id": "shard_woods",
+          "kind": "collect",
+          "target": "shard_woods",
+          "description_key": "quest.v02.obj.shard_woods"
+        },
+        {
+          "id": "shard_ruins",
+          "kind": "collect",
+          "target": "shard_ruins",
+          "description_key": "quest.v02.obj.shard_ruins"
+        },
+        {
+          "id": "shard_river",
+          "kind": "collect",
+          "target": "shard_river",
+          "description_key": "quest.v02.obj.shard_river"
+        }
+      ],
+      "sets_flags": ["has_three_shards"],
+      "next_quest": "v03_map"
+    },
+    {
+      "id": "v03_map",
+      "title_key": "quest.v03.title",
+      "act": 1,
+      "objectives": [
+        {
+          "id": "find_mira",
+          "kind": "talk_to",
+          "target": "npc_mira",
+          "description_key": "quest.v03.obj.find_mira"
+        },
+        {
+          "id": "three_markers",
+          "kind": "collect",
+          "target": "map_fragment_mira",
+          "amount": 3,
+          "description_key": "quest.v03.obj.three_markers"
+        }
+      ],
+      "sets_flags": ["mira_map_found"],
+      "next_quest": "v04_guardian"
+    },
+    {
+      "id": "v04_guardian",
+      "title_key": "quest.v04.title",
+      "act": 1,
+      "objectives": [
+        {
+          "id": "enter_arena",
+          "kind": "reach",
+          "target": "guardian_arena",
+          "description_key": "quest.v04.obj.enter_arena"
+        },
+        {
+          "id": "defeat_guardian",
+          "kind": "defeat",
+          "target": "boss_forest_guardian",
+          "description_key": "quest.v04.obj.defeat_guardian"
+        }
+      ],
+      "sets_flags": ["guardian_defeated", "heart_fragment_1"],
+      "next_quest": "v05_binding"
+    },
+    {
+      "id": "v05_binding",
+      "title_key": "quest.v05.title",
+      "act": 1,
+      "objectives": [
+        {
+          "id": "return_beacon",
+          "kind": "reach",
+          "target": "beacon_panel",
+          "description_key": "quest.v05.obj.return_beacon"
+        },
+        {
+          "id": "choose_map_fate",
+          "kind": "talk_to",
+          "target": "npc_mira",
+          "description_key": "quest.v05.obj.choose_map_fate"
+        }
+      ],
+      "sets_flags": ["act1_complete"],
+      "next_quest": ""
+    }
+  ]
+}

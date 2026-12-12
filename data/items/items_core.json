@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "_comment": "Core item set for the Verdant Wilds vertical slice. name_key/description_key are localisation keys; no display text lives here. Story source: docs/planning/KATTA_STORY_SOUND_VA_UI.md",
+  "items": [
+    {
+      "id": "shard_woods",
+      "name_key": "item.shard_woods.name",
+      "description_key": "item.shard_woods.desc",
+      "type": "shard",
+      "value": 0,
+      "stack_max": 1,
+      "icon": "shard_a"
+    },
+    {
+      "id": "shard_ruins",
+      "name_key": "item.shard_ruins.name",
+      "description_key": "item.shard_ruins.desc",
+      "type": "shard",
+      "value": 0,
+      "stack_max": 1,
+      "icon": "shard_b"
+    },
+    {
+      "id": "shard_river",
+      "name_key": "item.shard_river.name",
+      "description_key": "item.shard_river.desc",
+      "type": "shard",
+      "value": 0,
+      "stack_max": 1,
+      "icon": "shard_c"
+    },
+    {
+      "id": "potion_small",
+      "name_key": "item.potion_small.name",
+      "description_key": "item.potion_small.desc",
+      "type": "potion",
+      "value": 12,
+      "stack_max": 9,
+      "icon": "potion_red"
+    },
+    {
+      "id": "potion_memory",
+      "name_key": "item.potion_memory.name",
+      "description_key": "item.potion_memory.desc",
+      "type": "potion",
+      "value": 40,
+      "stack_max": 5,
+      "icon": "potion_violet"
+    },
+    {
+      "id": "bread_travel",
+      "name_key": "item.bread_travel.name",
+      "description_key": "item.bread_travel.desc",
+      "type": "food",
+      "value": 6,
+      "stack_max": 20,
+      "icon": "food_bread"
+    },
+    {
+      "id": "map_fragment_mira",
+      "name_key": "item.map_fragment_mira.name",
+      "description_key": "item.map_fragment_mira.desc",
+      "type": "key",
+      "value": 0,
+      "stack_max": 1,
+      "icon": "map_fragment"
+    },
+    {
+      "id": "bird_talisman_zil",
+      "name_key": "item.bird_talisman_zil.name",
+      "description_key": "item.bird_talisman_zil.desc",
+      "type": "key",
+      "value": 0,
+      "stack_max": 1,
+      "icon": "talisman_bird"
+    },
+    {
+      "id": "blade_trainee",
+      "name_key": "item.blade_trainee.name",
+      "description_key": "item.blade_trainee.desc",
+      "type": "weapon",
+      "value": 25,
+      "stack_max": 1,
+      "icon": "blade_trainee"
+    },
+    {
+      "id": "wood_bundle",
+      "name_key": "item.wood_bundle.name",
+      "description_key": "item.wood_bundle.desc",
+      "type": "material",
+      "value": 2,
+      "stack_max": 50,
+      "icon": "wood_bundle"
+    }
+  ]
+}
