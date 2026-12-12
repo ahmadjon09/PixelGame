@@ -28,7 +28,7 @@ from .npc import NpcRoster
 from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
 from .triggers import TriggerMap
 from .vec import MILLI, Vec2
-from .vitals import DASH_COST, Vitals
+from .vitals import ATTACK_COOLDOWN_TICKS, ATTACK_COST, DASH_COST, Vitals
 from .world import TILE_MILLI, World
 
 #: The player's body id. `_player_combatant` builds it with 0; triggers use the
@@ -105,6 +105,8 @@ class Sim:
     #: at without a caller wiring a runner first.
     dialogue_trees: dict[str, object] | None = None
     boss_loot_table: str = "boss_forest_guardian"
+    #: Ticks left before another swing may start.
+    attack_cooldown: int = 0
     #: Every hit that has landed on the player: (source, damage, health_lost,
     #: player_health). Kept here because the presentation layer needs to know *what*
     #: hit the player, and `player_damaged` on its own names no attacker.
@@ -405,13 +407,27 @@ class Sim:
         if self.swing is not None and not self.swing.is_finished:
             self.events.append("attack_refused_busy")
             return
+        if self.attack_cooldown > 0:
+            self.events.append("attack_refused_cooldown")
+            return
+        if self.vitals.stamina < ATTACK_COST:
+            self.events.append("attack_refused_stamina")
+            return
+        self.vitals.spend_stamina(ATTACK_COST)
         self.swing = MeleeAttack(facing=self.player.facing)
         self.events.append("attacked")
 
     def _advance_combat(self) -> None:
         """Tick the swing, apply its damage, then let enemies act."""
+        if self.attack_cooldown > 0:
+            self.attack_cooldown -= 1
         if self.swing is not None:
+            was_finished = self.swing.is_finished
             self.swing.tick()
+            if not was_finished and self.swing.is_finished:
+                # The recovery clock starts when the swing ends, not when it starts,
+                # so the real cost is swing + cooldown and chaining cannot skip it.
+                self.attack_cooldown = ATTACK_COOLDOWN_TICKS
             if self.swing.is_active:
                 targets = [e.body for e in self.enemies if e.body.vitals.alive]
                 for hit in resolve_melee(self.swing, self.player.pos, targets):

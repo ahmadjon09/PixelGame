@@ -17,6 +17,21 @@ SPRINT_DRAIN_PER_TICK: int = 1
 DASH_COST: int = 150
 STAMINA_REGEN_PER_TICK: int = 2
 
+#: A melee swing costs stamina as well as time.
+#:
+#: Before this, attacking was free and unlimited: the only brake was the 13-tick
+#: swing animation, and holding the button produced 5 swings per second (the swing is
+#: 13 ticks, so 4 was already the ceiling - the fifth came from a swing starting on
+#: the same tick another finished). Free attacks make stamina a movement-only
+#: resource, which turns every fight into "hold attack and walk forward".
+ATTACK_COST: int = 60
+
+#: Ticks after a swing ends before the next one may start.
+#:
+#: Distinct from the swing itself: the 13-tick animation is the attack *committing*,
+#: the cooldown is the player *recovering*.
+ATTACK_COOLDOWN_TICKS: int = 8
+
 
 class VitalsError(RuntimeError):
     """Raised on an illegal vitals operation (healing the dead, negative damage)."""
