@@ -1,0 +1,52 @@
+# PROGRESS — AETHERFALL
+
+Oxirgi yangilanish: **2026-12-12** · Branch: `arena/6e02614d-pixelgame` · Engine pin: **Godot 4.8-stable**
+
+Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
+
+---
+
+## Phase 0 — Setup & Foundations
+
+Kichik vazifalar (AGENT_QOSHIMCHA_VA_STORY.md §6 mikro-backlog).
+
+| ID | Vazifa | Holat | Gate | Dalil |
+|---|---|---|---|---|
+| **P0-01** | Muhit tekshiruvi (Godot, Git, repo, Drive ruxsatlari) | ✅ | Har band versiya yoki BLOCKED | `docs/ENVIRONMENT.md`, `docs/devlogs/DevLog_P0-01_2026-12-12.md`, commit `0d00504`/`603ae31`, **PR #1** |
+| **P0-02** | Repo sozlash (mavjud ishni saqlash, ignore, README, LICENSE, CONTRIBUTING) | ⬜ keyingi | `git status` toza + ignore qoidalari | — |
+| **P0-03** | Pinned Godot loyiha: minimal main scene | ⏸ **BLOCKED (B-01)** | editor headless import, exit code 0 | Godot binary yo‘q |
+| **P0-04** | Input va collision layers (faqat konfiguratsiya) | ⬜ | project settings bilan test | — |
+| **P0-05** | Asset: bitta mos top-down CC0 pack + provenance | ⏸ **xavf (B-08)** | litsenziya dalili + import | tarmoq allowlist sinalmagan |
+
+**Phase 0 gate (to‘liq):** repo README/LICENSE/.gitignore bilan ✅ · Drive struktura ✅ · loyiha ochiladi va ishlaydi ⏸ B-01 ·
+Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
+
+## Keyingi fazalar
+
+| Faza | Nomi | Holat |
+|---|---|---|
+| Phase 1 | Player movement & camera (P1-01…P1-04) | ⬜ |
+| Phase 2 | Open world / Island 1 (Verdant Wilds) | ⬜ |
+| Phase 3 | Health / Stamina / Inventory | ⬜ |
+| Phase 4 | Combat | ⬜ |
+| Phase 5 | NPCs & Dialogue | ⬜ |
+| Phase 6 | Quest system | ⬜ |
+| Phase 7 | Enemies & AI + Forest Guardian | ⬜ |
+| Phase 8 | Day/night, weather, world events | ⬜ |
+| Phase 9 | Crafting, economy, Sanctuary | ⬜ |
+| Phase 10 | Save / Load | ⬜ |
+| Phase 11 | Audio | ⬜ |
+| Phase 12 | UI/UX polish | ⬜ |
+| Phase 13 | Online co-op (2–4) | ⬜ |
+| Phase 14 | Release | ⬜ |
+
+---
+
+## Ochiq blockerlar
+
+B-01 Godot binary · B-02 vizual · B-03 audio · B-05 repo ko‘rinishi (ega qarori) · B-06 branch protection · B-08 asset yuklash.
+Batafsil: [`docs/BLOCKERS.md`](./BLOCKERS.md).
+
+## Qayd
+
+Bu jadval faqat **dalili bor** ishlarni ✅ deb belgilaydi. Bloklangan vazifa ⏸ bo‘lib qoladi va sabab yoziladi.
