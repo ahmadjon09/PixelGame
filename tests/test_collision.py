@@ -69,3 +69,22 @@ def test_player_cannot_tunnel_through_a_thin_wall() -> None:
         sim.step(Intent(move_x=1))
     solid_left_edge = 3 * TILE_MILLI
     assert sim.player.pos.x <= solid_left_edge, "player tunnelled through a solid tile"
+
+
+def test_spawn_helper_refuses_solid_tiles() -> None:
+    """Regression: the first headless run spawned the player inside a wall.
+
+    Nothing failed loudly; the walk simply crossed the map and the smoke test
+    reported a false negative. Spawning inside geometry is now an error.
+    """
+    import pytest
+
+    sim = Sim()
+    with pytest.raises(ValueError, match="solid tile"):
+        sim.place_player_at_tile(0, 0)
+
+
+def test_spawn_helper_centres_on_a_free_tile() -> None:
+    sim = Sim()
+    sim.place_player_at_tile(5, 5)
+    assert sim.player.pos == Vec2(5 * TILE_MILLI + TILE_MILLI // 2, 5 * TILE_MILLI + TILE_MILLI // 2)

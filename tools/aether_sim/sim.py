@@ -54,6 +54,20 @@ class Sim:
     tick: int = 0
     events: list[str] = field(default_factory=list)
 
+    def place_player_at_tile(self, tile_x: int, tile_y: int) -> None:
+        """Move the player to the centre of a tile. Test/scenario helper only.
+
+        Refuses to place the player inside a solid tile: a spawn inside a wall is
+        always a mistake, and silently allowing it would make later collision
+        tests lie (found while fixing the headless collision scenario).
+        """
+        if self.world.is_solid_tile(tile_x, tile_y):
+            raise ValueError(f"refusing to spawn inside a solid tile {(tile_x, tile_y)}")
+        self.player.pos = Vec2(
+            tile_x * TILE_MILLI + TILE_MILLI // 2,
+            tile_y * TILE_MILLI + TILE_MILLI // 2,
+        )
+
     @property
     def elapsed_seconds(self) -> int:
         """Whole seconds elapsed. Derived, never used for timing decisions."""
