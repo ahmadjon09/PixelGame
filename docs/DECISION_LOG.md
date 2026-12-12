@@ -60,3 +60,34 @@ to‘liq bilmasligi mumkin. Shuning uchun gdlint natijasi hech qachon "o‘yin i
 Drive nusxalari o‘zgartirilmaydi. Ziddiyat chiqsa — Drive’dagi asl hujjat hisobga olinadi, repo nusxasi yangilanadi.
 
 **Sabab:** agent kontekst yo‘qolsa ham talablar repo ichida qoladi; hash esa nusxa aynanligini isbotlaydi.
+
+---
+
+## 2026-12-12 — Fallback: Python reference simulation while Godot cannot run
+
+**Context:** Godot 4.8 cannot be installed (B-01), there is no display or audio device (B-02, B-03). Writing GDScript
+only would mean days of unverifiable code. Owner approved independent choice of a language that actually works in this
+environment.
+
+**Variants considered**
+
+| Variant | Verdict |
+|---|---|
+| A. GDScript only, untested until the environment changes | Rejected — zero evidence, violates the honesty rule |
+| B. **Python 3.11 reference simulation + pytest, pygame-ce as optional headless viewer** | **Chosen** |
+| C. Build Godot from source (codeload serves the tarball) | Rejected as a plan — no scons, no X11/ALSA/XInput headers, no apt, 2 vCPU. Kept as a long-shot only |
+| D. JavaScript/Node | Rejected — same presentation gap, browser CDN blocked, no advantage over B |
+| E. Rust/C++ | Rejected — slower iteration, heavier toolchain, no benefit for headless logic tests |
+
+**Chosen:** B. Details and the port contract: `docs/FALLBACK_ENGINE.md`.
+
+**Why B:** the environment already runs Python; PyPI is allowlisted; the standard library alone is enough; `pytest`
+gives real pass/fail evidence per commit; C0–C7 already demanded an engine-independent simulation layer, so this
+executes an existing requirement rather than inventing a new one.
+
+**Consequences**
+- Gameplay rules are written once, tested now in Python, and ported to GDScript when the engine runs.
+- Trace hashes from the Python suite become the acceptance oracle for the GDScript port.
+- The delivery engine is **unchanged**: Godot 4.8-stable.
+- Any Python-only behaviour that would not survive a GDScript port is prohibited by the fallback rules.
+- Visual/audio remain BLOCKED; logic tests never substitute for them.

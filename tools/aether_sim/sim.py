@@ -1,0 +1,135 @@
+"""The simulation: the single place where AETHERFALL's rules live.
+
+Contract (docs/HARNESS_SPEC.md C0-C3):
+  * no wall-clock, no rendering, no input devices, no network
+  * state advances only through ``step(intent)``
+  * the same scenario + seed always produces the same state
+
+This module must stay portable to GDScript without behavioural change.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .intent import Intent
+from .player import TICK_RATE, Player
+from .vec import MILLI, Vec2
+from .world import TILE_MILLI, World
+
+#: Default world used by scenarios: a room with two pillars and a wall.
+WORLD: World = World.from_ascii(
+    [
+        "####################",
+        "#..................#",
+        "#..................#",
+        "#....##............#",
+        "#....##............#",
+        "#..................#",
+        "#..................#",
+        "#.............##...#",
+        "#.............##...#",
+        "#..................#",
+        "####################",
+    ],
+    name="harness_room",
+)
+
+
+@dataclass(slots=True)
+class Sim:
+    """Deterministic world simulation.
+
+    Attributes:
+        world: Static geometry.
+        player: The Warden.
+        tick: Ticks elapsed since the scenario started.
+        events: Ordered log of things the presentation layer should react to
+            (``"blocked_x"``, ``"blocked_y"``, ``"attacked"``...). Data, not calls.
+    """
+
+    world: World = WORLD
+    player: Player = field(default_factory=Player)
+    tick: int = 0
+    events: list[str] = field(default_factory=list)
+
+    @property
+    def elapsed_seconds(self) -> int:
+        """Whole seconds elapsed. Derived, never used for timing decisions."""
+        return self.tick // TICK_RATE
+
+    def step(self, intent: Intent) -> list[str]:
+        """Advance exactly one fixed tick and return the events of that tick."""
+        self.events = []
+        delta = self.player.desired_delta(intent)
+        resolved = self._resolve_move(delta)
+        self.player.apply(intent, resolved)
+
+        if intent.has_attack:
+            self.events.append("attacked")
+        if intent.has_interact:
+            self.events.append("interacted")
+
+        self.tick += 1
+        return list(self.events)
+
+    def _resolve_move(self, delta: Vec2) -> Vec2:
+        """Move per axis, cancelling each axis independently on collision.
+
+        Per-axis resolution is what makes sliding along a wall feel normal in
+        top-down games and is trivial to port to ``move_and_slide`` semantics.
+        """
+        resolved_x: int = 0
+        resolved_y: int = 0
+
+        if delta.x != 0:
+            candidate = Vec2(self.player.pos.x + delta.x, self.player.pos.y)
+            if self._fits(candidate):
+                resolved_x = delta.x
+            else:
+                self.events.append("blocked_x")
+
+        if delta.y != 0:
+            candidate = Vec2(self.player.pos.x + resolved_x, self.player.pos.y + delta.y)
+            if self._fits(candidate):
+                resolved_y = delta.y
+            else:
+                self.events.append("blocked_y")
+
+        return Vec2(resolved_x, resolved_y)
+
+    def _fits(self, pos: Vec2) -> bool:
+        world_w, world_h = self.world.bounds_milli()
+        r = self.player.radius
+        if pos.x - r < 0 or pos.y - r < 0:
+            return False
+        if pos.x + r > world_w or pos.y + r > world_h:
+            return False
+        return not self.world.is_solid_at(pos, r)
+
+    # -- observation --------------------------------------------------------
+
+    def snapshot(self) -> dict[str, Any]:
+        """Read-only view of the whole simulation state (C2)."""
+        return {
+            "tick": self.tick,
+            "player": self.player.to_dict(),
+            "events": list(self.events),
+        }
+
+    def trace_hash(self) -> str:
+        """Stable hash of the state, used as the port oracle for GDScript."""
+        import hashlib
+        import json
+
+        payload = json.dumps(self.snapshot(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def tile_of_player(self) -> tuple[int, int]:
+        return self.world.tile_at(self.player.pos)
+
+
+def world_centre_tile(world: World) -> Vec2:
+    """Convenience spawn point in the middle of a world."""
+    return Vec2(world.width // 2 * TILE_MILLI, world.height // 2 * TILE_MILLI)
