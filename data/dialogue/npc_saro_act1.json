@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "_comment": "Saro, forest elder, Act I. Source: docs/planning/KATTA_STORY_SOUND_VA_UI.md sections 3-5. Dialogue keys only; English strings live in the localisation table (later task). V01 requires speaking to Saro once; repeated talks must not repeat the intro.",
+  "dialogue": {
+    "id": "saro_act1",
+    "npc": "npc_saro",
+    "entry": "first_meet",
+    "lines": [
+      {
+        "id": "first_meet",
+        "speaker": "saro",
+        "text_key": "dlg.saro.first_meet",
+        "repeat": "once",
+        "next_line": "elder_warning",
+        "sets_flags": ["met_saro"]
+      },
+      {
+        "id": "elder_warning",
+        "speaker": "saro",
+        "text_key": "dlg.saro.elder_warning",
+        "next_line": "ask_map"
+      },
+      {
+        "id": "ask_map",
+        "speaker": "saro",
+        "text_key": "dlg.saro.ask_map",
+        "choices": [
+          {
+            "id": "accept",
+            "text_key": "dlg.saro.choice.accept",
+            "goto": "accept_path",
+            "sets_flags": ["has_map"]
+          },
+          {
+            "id": "ask_about_bell",
+            "text_key": "dlg.saro.choice.ask_about_bell",
+            "goto": "bell_truth",
+            "sets_flags": ["asked_saro_about_bell"]
+          }
+        ]
+      },
+      {
+        "id": "accept_path",
+        "speaker": "saro",
+        "text_key": "dlg.saro.accept_path",
+        "repeat": "repeat"
+      },
+      {
+        "id": "bell_truth",
+        "speaker": "saro",
+        "text_key": "dlg.saro.bell_truth",
+        "next_line": "saro_admits",
+        "sets_flags": ["saro_hinted_hidden_records"]
+      },
+      {
+        "id": "saro_admits",
+        "speaker": "saro",
+        "text_key": "dlg.saro.saro_admits",
+        "next_line": "ask_map"
+      },
+      {
+        "id": "after_guardian",
+        "speaker": "saro",
+        "text_key": "dlg.saro.after_guardian",
+        "requires": ["guardian_defeated"],
+        "repeat": "once"
+      }
+    ]
+  }
+}

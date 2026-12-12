@@ -59,3 +59,25 @@ def test_normalised_vector_length_is_near_milli() -> None:
         length_sq = unit.length_sq()
         # within 0.2% of MILLI in squared terms is comfortably tighter than needed
         assert abs(length_sq - MILLI * MILLI) <= MILLI * MILLI // 100, (raw, unit)
+
+
+def test_bug006_line_gate_hides_its_choices() -> None:
+    """Regression for BUG-006: a gated line must hide its choices.
+
+    Symptom: Mira's endgame choice ("open the map" / "keep it private") appeared
+    before the guardian had been defeated, because the runner only checked the
+    choice's own ``requires`` and never the line's.
+    """
+    from pathlib import Path
+
+    from tools.aether_sim.dialogue import DialogueRunner, load_dialogue_tree
+
+    root = Path(__file__).resolve().parent.parent
+    tree = load_dialogue_tree(root / "data" / "dialogue" / "npc_mira_act1.json")
+    runner = DialogueRunner(tree)
+    runner.current = "final_choice"
+
+    assert runner.visible_choices() == [], "a gated line must expose no choices"
+
+    runner.flags.update({"guardian_defeated", "mira_map_found"})
+    assert len(runner.visible_choices()) == 2, "once unlocked, both choices appear"
