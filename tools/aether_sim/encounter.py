@@ -75,6 +75,9 @@ class Encounter:
     award_loot: bool = True
     #: The Forest Guardian, when this encounter is a boss fight.
     boss: BossFight | None = None
+    #: Loot table id for the boss corpse. Separate from the enemy tables because
+    #: a boss is not an Enemy and carries its own reward.
+    boss_loot_table: str = "boss_forest_guardian"
     #: Items lying on the ground. Drops land here; only a successful pickup leaves.
     pickups: list[Pickup] = field(default_factory=list)
     #: Live pickups the player's inventory could not take, kept for the UI to show.
@@ -123,6 +126,8 @@ class Encounter:
 
         if self.boss is not None:
             frame_events.extend(self._step_boss(world))
+            if self.boss.defeated:
+                frame_events.extend(self._award_boss_loot())
 
         for enemy in self.enemies:
             if not enemy.body.vitals.alive:
@@ -194,6 +199,34 @@ class Encounter:
             events.append("player_damaged")
         if not self.player.vitals.alive:
             events.append("player_died")
+        return events
+
+    def _award_boss_loot(self) -> list[str]:
+        """Pay the boss table exactly once, when the fight is actually won.
+
+        `BossFight.defeated` is the single source of truth (`_on_death` is its only
+        writer), so this cannot double-pay even though `step()` sees the flag every
+        tick afterwards.
+        """
+        boss = self.boss
+        if boss is None or id(boss) in self._loot_awarded:
+            return []
+        if not self.award_loot:
+            return []
+        if self.items is None or self.rng is None:
+            raise EncounterError(
+                "boss loot cannot be awarded without items and rng; "
+                "construct the encounter with both or set award_loot=False"
+            )
+        self._loot_awarded.add(id(boss))
+        drops = roll_for(self.boss_loot_table, self.rng, self.items)
+        for drop in drops:
+            drop.pos = boss.body.pos
+        self.pickups.extend(drops)
+        events = ["boss_defeated"]
+        if not drops:
+            events.append("boss_dropped_nothing")
+        events.extend("boss_dropped_" + d.item_id for d in drops)
         return events
 
     def _award_loot(self, enemy: Enemy) -> list[str]:
@@ -277,6 +310,7 @@ class Encounter:
     def to_dict(self) -> dict[str, object]:
         return {
             "ticks": self.tick_count,
+            "boss_defeated": bool(self.boss.defeated) if self.boss else False,
             "hits": [h.to_dict() for h in self.hits],
             "player_health": self.player.vitals.health,
             "player_alive": self.player.vitals.alive,
