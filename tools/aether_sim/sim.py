@@ -105,6 +105,10 @@ class Sim:
     #: at without a caller wiring a runner first.
     dialogue_trees: dict[str, object] | None = None
     boss_loot_table: str = "boss_forest_guardian"
+    #: Every hit that has landed on the player: (source, damage, health_lost,
+    #: player_health). Kept here because the presentation layer needs to know *what*
+    #: hit the player, and `player_damaged` on its own names no attacker.
+    hits: list[tuple[str, int, int, int]] = field(default_factory=list)
     #: Internal books: which corpses/ bosses already paid out, and whose death
     #: has already been announced.
     _loot_awarded: set[int] = field(default_factory=set)
@@ -132,6 +136,20 @@ class Sim:
     def step(self, intent: Intent) -> list[str]:
         """Advance exactly one fixed tick and return the events of that tick."""
         self.events = []
+        if not self.vitals.alive:
+            # A dead player does not act. The sim reports the fact once per tick as
+            # `player_dead` (not `player_died`, which is the transition and must fire
+            # exactly once) and does nothing else: no boss sequence, no enemy swings,
+            # no loot, no triggers.
+            #
+            # This contract is shared with `Encounter`, which has carried it since
+            # P3-01 and is what the presentation layer polls with. Two death
+            # vocabularies in one project was the actual bug: the sim kept running the
+            # fight with a corpse and appended `player_died` 47 times to a 2000-tick
+            # boss fight.
+            self.events.append("player_dead")
+            self.tick += 1
+            return ["player_dead"]
         if "dash" in intent.actions:
             self._try_dash(intent)
 
@@ -292,6 +310,8 @@ class Sim:
             )
         lost = self.vitals.take_damage(pending)
         events.extend(self.vitals.events)
+        source = self.boss.body.name if self.boss else "boss"
+        self.hits.append((source, pending, lost, self.vitals.health))
         if lost > 0:
             events.append("player_damaged")
         if not self.vitals.alive:
@@ -308,18 +328,18 @@ class Sim:
         if boss is None or id(boss) in self._loot_awarded:
             return []
         if not self.award_loot:
-            return ["boss_defeated"]
+            return ["boss_defeated", "boss_arena_unlocked"]
         if self.items is None or self.rng is None:
             raise ValueError(
-                "boss loot is enabled but items/rng are missing; pass both or set "
-                "award_loot=False"
+                "boss loot cannot be awarded without items and rng; "
+                "construct the sim with both or set award_loot=False"
             )
         self._loot_awarded.add(id(boss))
         drops = roll_for(self.boss_loot_table, self.rng, self.items)
         for drop in drops:
             drop.pos = boss.body.pos
         self.pickups.extend(drops)
-        events = ["boss_defeated"]
+        events = ["boss_defeated", "boss_arena_unlocked"]
         if not drops:
             events.append("boss_dropped_nothing")
         events.extend("boss_dropped_" + d.item_id for d in drops)
@@ -331,8 +351,8 @@ class Sim:
             return []
         if self.items is None or self.rng is None:
             raise ValueError(
-                "loot is enabled but items/rng are missing; pass both or set "
-                "award_loot=False"
+                "loot cannot be awarded without items and rng; "
+                "construct the sim with both or set award_loot=False"
             )
         drops = award_loot_for(enemy, self.items, self.rng, self._loot_awarded)
         self.pickups.extend(drops)
@@ -425,6 +445,10 @@ class Sim:
             if "enemy_attack_lands" in enemy_events:
                 lost = self.vitals.take_damage(enemy.profile.damage)
                 self.events.extend(self.vitals.events)
+                # Recorded even when i-frames refused it (lost == 0): "an attack landed
+                # and cost nothing" is what i-frames *mean*, and a UI that animates a
+                # blocked hit needs to know it happened.
+                self.hits.append((enemy.body.name, enemy.profile.damage, lost, self.vitals.health))
                 if lost > 0:
                     self.events.append("player_damaged")
                 if not self.vitals.alive:

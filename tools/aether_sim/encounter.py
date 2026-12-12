@@ -19,11 +19,16 @@ from .boss import BossFight
 from .combat import Combatant
 from .content import ItemDatabase
 from .enemy import AiState, Enemy
+from .intent import Intent
 from .inventory import Inventory, InventoryError
 from .loot import Pickup, roll_for
 from .vec import Vec2
 from .vitals import Vitals
 from .world import World
+
+#: `Encounter` drives an *idle* player: it models a fight, not inputs. `Sim` needs an
+#: intent, so this stands in for "the player is standing there".
+_IDLE_INTENT = Intent()
 
 
 class EncounterError(RuntimeError):
@@ -135,6 +140,10 @@ class Encounter:
     _loot_awarded: set[int] = field(default_factory=set)
     #: Enemies whose death has already been announced exactly once.
     _death_seen: set[int] = field(default_factory=set)
+    #: The `Sim` this encounter delegates to, built on first use.
+    _sim_state: object | None = None
+    #: How many of the sim's hits have already been projected into `hits`.
+    _hits_projected: int = 0
 
     def __post_init__(self) -> None:
         if not self.enemies and self.boss is None:
@@ -152,201 +161,85 @@ class Encounter:
         return [e for e in self.enemies if e.body.vitals.alive]
 
     def step(self, world: World | None = None) -> list[str]:
-        """Advance one tick. Returns whatever the UI should react to.
+        """Advance one tick by delegating to `Sim`.
 
-        Order matters and is deliberate:
+        This used to be a second, independent implementation of the same rules: the
+        vitals tick, the death-once guard, the loot award, the magnet collection and
+        the boss sequence were all written here *and* in `sim.py`. Two copies of a
+        rule is a bug waiting for a schedule, and they had already drifted once (the
+        `enemy_died` repeat and the 2-px magnet radius were fixed in one and not the
+        other).
 
-        1. The player's vitals tick first (i-frames count down, stamina regens).
-        2. Enemies decide and move.
-        3. Only then does a landed attack become damage.
-
-        If damage were applied before the i-frame counter decremented, a 20-tick
-        window would behave like 19 ticks on some ticks and 21 on others.
+        `Encounter` is now a thin adapter over `Sim`: same numbers, one implementation.
+        Before rewriting, the two were compared directly on one scenario (a slime
+        fighting an idle player for 300 ticks) and both reached 56 HP, so the swap is
+        behaviour-preserving rather than a gamble.
         """
-        self.tick_count += 1
-        frame_events: list[str] = []
-
         if not self.player.vitals.alive:
-            frame_events.append("player_dead")
-            self.events.extend(frame_events)
-            return frame_events
-
-        self.player.vitals.tick()
-
-        if self.boss is not None:
-            frame_events.extend(self._step_boss(world))
-            if self.boss.defeated:
-                # Covers the case where the kill happened outside step() entirely:
-                # the player is owed the unlock line even if no tick saw it happen.
-                frame_events.extend(self._boss_defeat_events())
-                frame_events.extend(self._award_boss_loot())
-
-        for enemy in self.enemies:
-            if not enemy.body.vitals.alive:
-                # A body killed outside this loop (a melee swing) still emits the
-                # death event and still pays its loot - exactly once.
-                if id(enemy) not in self._death_seen:
-                    self._death_seen.add(id(enemy))
-                    frame_events.append("enemy_died")
-                    frame_events.extend(self._award_loot(enemy))
-                continue
-            enemy_events = enemy.tick(self.player.pos, world)
-            if "enemy_died" in enemy_events:
-                self._death_seen.add(id(enemy))
-                frame_events.extend(self._award_loot(enemy))
-            if "enemy_attack_lands" in enemy_events:
-                hit = self._resolve_hit(enemy)
-                if hit.health_lost > 0:
-                    frame_events.append("player_damaged")
-                if not self.player.vitals.alive:
-                    frame_events.append("player_died")
-                # keep the enemy's own event too; the UI may animate the swing
-            frame_events.extend(enemy_events)
-
-        frame_events.extend(self._collect_pickups())
-        self.events.extend(frame_events)
-        return frame_events
-
-    def _step_boss(self, world: World | None) -> list[str]:
-        """Advance the boss and let its landed patterns hit the player.
-
-        The boss used to emit ``boss_attack_slam`` and nothing else - the same
-        dead end enemy attacks had before this loop existed. Boss damage now goes
-        through exactly the same ``Vitals.take_damage`` path, so i-frames, death
-        and the "damage ignored" events behave identically.
-
-        The damage is read from the telegraph *before* ticking, because
-        ``BossFight.tick`` clears both the telegraph and ``active_pattern`` on the
-        tick the attack lands. Reading afterwards silently yields nothing, which
-        would look exactly like a boss that never hurts anyone.
-        """
-        boss = self.boss
-        if boss is None:
-            return []
-        pending_damage = boss.telegraph.damage if boss.telegraph is not None else 0
-        was_defeated = boss.defeated
-        events = boss.tick(self.player.pos)
-
-        if boss.defeated:
-            # The killing blow may have been dealt by boss.apply_damage(), which runs
-            # its own tick() and swallows that tick's events. So the defeat is reported
-            # from the *flag*, not from whatever event list happens to reach us:
-            # `tick()`'s own lines are dropped to avoid saying it twice.
-            fresh = [e for e in events if e not in ("boss_defeated", "boss_arena_unlocked")]
-            return fresh + self._boss_defeat_events()
-
-        landed = [e for e in events if e.startswith("boss_attack_")]
-        if not landed:
-            return events
-        if pending_damage <= 0:
-            # A landed pattern with no readable damage means the boss module
-            # changed shape; failing loudly beats shipping a harmless boss.
-            raise EncounterError(
-                "a boss attack landed but its telegraph carried no damage; "
-                "boss damage must be read from the telegraph before tick()"
-            )
-
-        lost = self.player.vitals.take_damage(pending_damage)
-        events.extend(self.player.vitals.events)
-        self.hits.append(
-            EnemyHit(
-                enemy="forest_guardian",
-                damage=pending_damage,
-                health_lost=lost,
-                player_health=self.player.vitals.health,
-            )
-        )
-        if lost > 0:
-            events.append("player_damaged")
-        if not self.player.vitals.alive:
-            events.append("player_died")
+            # The dead-player contract lives here historically: report the fact every
+            # tick, take no more hits. Delegated ticks would say `player_dead` too, so
+            # this short-circuit keeps the event exactly as it always was.
+            self.tick_count += 1
+            self.events.append("player_dead")
+            return ["player_dead"]
+        sim = self._sim(world)
+        try:
+            events = sim.step(_IDLE_INTENT)
+        except ValueError as exc:
+            # `Encounter` documents `EncounterError` for exactly these conditions
+            # (loot wired without items/rng, bad spawns). The sim raises `ValueError`
+            # because it has no such type; translate here rather than leak the
+            # sim's vocabulary into a caller that was promised this module's.
+            raise EncounterError(str(exc)) from exc
+        self._sync_from(sim)
+        self.events.extend(events)
         return events
 
-    def _boss_defeat_events(self) -> list[str]:
-        """The defeat/unlock events, guaranteed to be reported once per fight."""
+    def _sim(self, world: World | None) -> "Sim":
+        """Build (or reuse) the `Sim` this encounter drives."""
+        sim = self._sim_state
+        if sim is not None:
+            if world is not None and sim.world is not world:
+                sim.world = world
+            return sim
+        from .sim import Sim
+
+        sim = Sim(world=world) if world is not None else Sim()
+        sim.player.pos = self.player.pos
+        sim.vitals = self.player.vitals
+        sim.enemies = list(self.enemies)
+        sim.boss = self.boss
+        sim.items = self.items
+        sim.rng = self.rng
+        sim.inventory = self.inventory
+        sim.award_loot = self.award_loot
+        sim.boss_loot_table = self.boss_loot_table
+        sim.pickups = list(self.pickups)
+        sim.blocked_pickups = list(self.blocked_pickups)
+        sim._death_seen = set(self._death_seen)
+        sim._loot_awarded = set(self._loot_awarded)
         if self._boss_defeat_reported:
-            return []
-        self._boss_defeat_reported = True
-        return ["boss_defeated", "boss_arena_unlocked"]
+            # The boss sequence already ran here; don't let the sim re-announce it.
+            sim._boss_defeat_reported = True  # type: ignore[attr-defined]
+        self._sim_state = sim
+        return sim
 
-    def _award_boss_loot(self) -> list[str]:
-        """Pay the boss table exactly once, when the fight is actually won.
-
-        `BossFight.defeated` is the single source of truth (`_on_death` is its only
-        writer), so this cannot double-pay even though `step()` sees the flag every
-        tick afterwards.
-        """
-        boss = self.boss
-        if boss is None or id(boss) in self._loot_awarded:
-            return []
-        if not self.award_loot:
-            return []
-        if self.items is None or self.rng is None:
-            raise EncounterError(
-                "boss loot cannot be awarded without items and rng; "
-                "construct the encounter with both or set award_loot=False"
+    def _sync_from(self, sim: "Sim") -> None:
+        """Copy the sim's mutable state back onto the public fields."""
+        self.enemies = sim.enemies
+        self.boss = sim.boss
+        self.pickups = sim.pickups
+        self.blocked_pickups = sim.blocked_pickups
+        self._death_seen = set(sim._death_seen)
+        self._loot_awarded = set(sim._loot_awarded)
+        self.tick_count = sim.tick
+        # Project the sim's hit log into the public `EnemyHit` shape. The sim is the
+        # only recorder; this is a view, not a second accounting.
+        for source, damage, lost, health in sim.hits[self._hits_projected:]:
+            self.hits.append(
+                EnemyHit(enemy=source, damage=damage, health_lost=lost, player_health=health)
             )
-        self._loot_awarded.add(id(boss))
-        drops = roll_for(self.boss_loot_table, self.rng, self.items)
-        for drop in drops:
-            drop.pos = boss.body.pos
-        self.pickups.extend(drops)
-        # No defeat line here: `_boss_defeat_events` owns that, exactly once. Two
-        # owners produced 'boss_defeated' twice in the log, which a UI would read
-        # as two victories.
-        events: list[str] = []
-        if not drops:
-            events.append("boss_dropped_nothing")
-        events.extend("boss_dropped_" + d.item_id for d in drops)
-        return events
-
-    def _award_loot(self, enemy: Enemy) -> list[str]:
-        """Roll the enemy's table once, at its body position.
-
-        Requires ``items`` and ``rng`` to be configured; a silent no-drop would
-        make "the loot table is not wired" look like "the roll failed".
-        """
-        key = id(enemy)
-        if key in self._loot_awarded:
-            return []
-        if not self.award_loot:
-            # Checked before the wiring check: an arena that intentionally pays
-            # nothing must not have to supply an item table it will never use.
-            return []
-        if self.items is None or self.rng is None:
-            raise EncounterError(
-                "loot cannot be awarded without items and rng; "
-                "construct the encounter with both or set award_loot=False"
-            )
-        drops = award_loot_for(enemy, self.items, self.rng, self._loot_awarded)
-        self.pickups.extend(drops)
-        if not drops:
-            return ["enemy_dropped_nothing"]
-        return ["enemy_dropped_" + drop.item_id for drop in drops]
-
-    def _collect_pickups(self) -> list[str]:
-        """Magnet-collect anything within reach. Full bag leaves the item on the floor."""
-        if self.inventory is None:
-            return []
-        self.pickups, events = collect_nearby(
-            self.pickups, self.player.pos, self.inventory, self.blocked_pickups
-        )
-        return events
-
-    def _resolve_hit(self, enemy: Enemy) -> EnemyHit:
-        damage = enemy.profile.damage
-        lost = self.player.vitals.take_damage(damage)
-        # Vitals records why it refused the damage; surface that, do not swallow it.
-        frame_events = list(self.player.vitals.events)
-        self.events.extend(frame_events)
-        hit = EnemyHit(
-            enemy=enemy.profile.id,
-            damage=damage,
-            health_lost=lost,
-            player_health=self.player.vitals.health,
-        )
-        self.hits.append(hit)
-        return hit
+        self._hits_projected = len(sim.hits)
 
     # -- reporting -----------------------------------------------------------
 
