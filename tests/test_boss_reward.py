@@ -99,7 +99,10 @@ def test_boss_reward_can_be_disabled_for_tutorial_arenas() -> None:
 
     events = encounter.step()
 
-    assert "boss_defeated" not in events  # rewards disabled: no payout events
+    # 'boss_defeated' is a *fight* event and must still be reported - the UI needs
+    # to open the arena. Only the payout is disabled.
+    assert "boss_defeated" in events
+    assert not [e for e in events if e.startswith("boss_dropped_")]
     assert not encounter.pickups
 
 
