@@ -124,6 +124,19 @@ class _GdArray(list):
     def size(self) -> int:
         return len(self)
 
+    def append_array(self, other) -> None:
+        """`Array.append_array` — appends every element of `other`."""
+        self.extend(_wrap_string(v) for v in other)
+
+    def clear(self) -> None:
+        list.clear(self)
+
+    def duplicate(self) -> "_GdArray":
+        return _GdArray(self)
+
+    def pop_back(self):
+        return self.pop()
+
     def is_empty(self) -> bool:
         return not self
 
@@ -142,6 +155,19 @@ class _GdDictionary(dict):
 
     def size(self) -> int:
         return len(self)
+
+    def append_array(self, other) -> None:
+        """`Array.append_array` — appends every element of `other`."""
+        self.extend(_wrap_string(v) for v in other)
+
+    def clear(self) -> None:
+        list.clear(self)
+
+    def duplicate(self) -> "_GdArray":
+        return _GdArray(self)
+
+    def pop_back(self):
+        return self.pop()
 
     def is_empty(self) -> bool:
         return not self
@@ -352,6 +378,11 @@ def _segments(text: str) -> list[tuple[bool, str]]:
 # -- expression rewriting ----------------------------------------------------
 
 
+def _wrap_array_literal(match: re.Match[str]) -> str:
+    """Wrap a non-empty GDScript array literal as a `_GdArray`."""
+    return f"_GdArray([{match.group(1)}])"
+
+
 def _rewrite_code(
     chunk: str, members: set[str], local: set[str], static_class: str = ""
 ) -> str:
@@ -362,6 +393,13 @@ def _rewrite_code(
     # `[]` is a GDScript Array, which has `has`/`size`/`append`. `{}` stays a dict,
     # because GDScript dictionaries have their own methods the ports do not call.
     chunk = chunk.replace("[]", "_GdArray()")
+    # A non-empty literal `[a, b]` is the same thing. Only a `[` that opens a value (not
+    # an index) is wrapped; `rows[0]` must stay a subscript.
+    chunk = re.sub(
+        r"(?<![\w\)\]\"'])\[([^\[\]]*[^\s\[\]][^\[\]]*)\]",
+        _wrap_array_literal,
+        chunk,
+    )
     chunk = chunk.replace("{}", "_GdDictionary()")
     chunk = re.sub(r"\bmaxi\(", "max(", chunk)
     chunk = re.sub(r"\bmini\(", "min(", chunk)
@@ -385,8 +423,10 @@ def _rewrite_code(
         if end < len(chunk) and chunk[end] == "." and chunk[end + 1:end + 2] == "=":
             return name  # keyword-style argument, not a member read
         if static_class:
-            # A `static func` has no `self`, but its class constants are still reachable.
-            return f"{static_class}.{name}"
+            # A `static func` has no `self`, and the class is still being defined when its
+            # body is compiled, so constants are looked up in the registry `_finalise`
+            # fills once the class exists.
+            return f"_CLASS_NS[{static_class!r}][{name!r}]"
         return f"self.{name}"
 
     return re.sub(_IDENT, _qualify, chunk)
@@ -615,7 +655,8 @@ def _translate_statement(
         # `in_static` is either False or the class name.
         static_class = in_static if isinstance(in_static, str) else ""
 
-    m = re.match(rf"^var\s+({_IDENT})(?:\s*:\s*[^=]+)?\s*=\s*(.*)$", stmt)
+    # `var x: T = expr` and `var x := expr` are both declarations; `:=` infers the type.
+    m = re.match(rf"^var\s+({_IDENT})(?:\s*:\s*[^=]+)?\s*:?=\s*(.*)$", stmt)
     if m:
         name, value = m.group(1), m.group(2)
         local.add(name)  # later lines in this function must see it as local
@@ -673,6 +714,17 @@ def _split_params(params: str) -> list[str]:
     ]
 
 
+def _class_scope_expr(text: str) -> str:
+    """Translate an expression that runs in class scope.
+
+    Class scope has no `self` and no local names — only constants and enums, which the
+    translated module exposes at module level (see `_finalise`). So nothing is
+    qualified here: `var s: AiState = AiState.IDLE` must stay `AiState.IDLE`, not
+    `self.AiState.IDLE`, which is what qualifying it would produce.
+    """
+    return _expr(text, set(), set())
+
+
 def translate(source: str) -> str:
     """Translate a GDScript class into Python source defining a class of the same name."""
     raw = [_strip_comment(line.rstrip()) for line in source.splitlines()]
@@ -682,19 +734,26 @@ def translate(source: str) -> str:
     class_name = ""
     member_names: set[str] = set()
     static_methods: set[str] = set()
+    enum_names: set[str] = set()
 
-    # First pass: declarations, so expressions can qualify members they read.
+    # First pass: declarations, so expressions can qualify members they read. `strip()`
+    # matters: a doc comment above `class_name` leaves the line indented in this list.
     for line in lines:
-        m = re.match(rf"^class_name\s+({_IDENT})", line)
+        m = re.match(rf"^class_name\s+({_IDENT})", line.strip())
         if m:
             class_name = m.group(1)
-        m = re.match(rf"^(?:var|const)\s+({_IDENT})", line)
+        m = re.match(rf"^(?:var|const)\s+({_IDENT})", line.strip())
         if m:
             member_names.add(m.group(1))
-        m = re.match(rf"^enum\s+({_IDENT})", line)
+            # `var state: AiState = AiState.IDLE` names an enum in its initialiser.
+            m2 = re.search(rf"=\s*({_IDENT})\.", line.strip())
+            if m2:
+                member_names.add(m2.group(1))
+        m = re.match(rf"^enum\s+({_IDENT})", line.strip())
         if m:
             member_names.add(m.group(1))
-        m = re.match(rf"^(static\s+)?func\s+({_IDENT})\(", line)
+            enum_names.add(m.group(1))
+        m = re.match(rf"^(static\s+)?func\s+({_IDENT})\(", line.strip())
         if m and m.group(2) != "_init":
             member_names.add(m.group(2))
             if m.group(1):
@@ -705,6 +764,7 @@ def translate(source: str) -> str:
 
     body: list[str] = []
     pending_vars: list[tuple[str, str]] = []
+    deferred_defaults: list[tuple[str, str, str]] = []
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -739,18 +799,18 @@ def translate(source: str) -> str:
             if m.group(1) == "const" and m.group(3) is not None:
                 # A const may be written in terms of an earlier const; GDScript resolves
                 # both in class scope, so the value is evaluated after the class exists.
-                pending_vars.append((m.group(2), _expr(value, set(), set())))
+                pending_vars.append((m.group(2), _class_scope_expr(value)))
                 i += 1
                 continue
             if m.group(1) == "var" and m.group(3) is not None:
                 # GDScript evaluates this in class scope, where earlier constants are
                 # visible; Python's class scope cannot see them. It is re-applied after
                 # the class exists, in `_finalise`, which reproduces GDScript's own order.
-                pending_vars.append((m.group(2), _expr(value, set(), set())))
+                pending_vars.append((m.group(2), _class_scope_expr(value)))
             elif m.group(1) == "var":
                 body.append(f"    {m.group(2)} = None")
             else:
-                body.append(f"    {m.group(2)} = {_expr(value, set(), set())}")
+                body.append(f"    {m.group(2)} = {_class_scope_expr(value)}")
             i += 1
             continue
 
@@ -766,7 +826,20 @@ def translate(source: str) -> str:
                 tail = part.split(":", 1)[1] if ":" in part else ""
                 default = None
                 if "=" in tail:
-                    default = _expr(tail.split("=", 1)[1], member_names, set(names))
+                    raw_default = tail.split("=", 1)[1]
+                    if any(re.search(rf"\b{re.escape(m)}\b", raw_default)
+                           for m in member_names):
+                        # The constant does not exist yet; `_finalise` patches it in.
+                        default = "None"
+                        deferred_defaults.append(
+                            (
+                                "__init__" if name == "_init" else name,
+                                pname,
+                                _class_scope_expr(raw_default),
+                            )
+                        )
+                    else:
+                        default = _class_scope_expr(raw_default)
                 py_params.append(pname + (f"={default}" if default is not None else ""))
             if name == "_init":
                 name = "__init__"
@@ -803,7 +876,15 @@ def translate(source: str) -> str:
     #: Class-level initialisers, deferred out of the class body. See `_finalise`.
     if pending_vars:
         body.append(f"    _PENDING_VARS = {pending_vars!r}")
-    return f"class {class_name}:\n" + "\n".join(body) + "\n"
+    if deferred_defaults:
+        body.append(f"    _DEFERRED_DEFAULTS = {deferred_defaults!r}")
+    # A static function's body reads class constants through `_CLASS_NS`, so the entry
+    # must exist *before* the class body executes. Deferred initialisers are evaluated by
+    # `_finalise`, which fills the same entry once the values exist.
+    return (
+        f"_CLASS_NS.setdefault({class_name!r}, {{}})\n"
+        f"class {class_name}:\n" + "\n".join(body) + "\n"
+    )
 
 
 def _finalise(namespace: dict[str, object], name: str) -> type:
@@ -811,13 +892,10 @@ def _finalise(namespace: dict[str, object], name: str) -> type:
     cls = namespace[name]
     # `Vec2i.new(...)` is Godot's constructor. Provide it on the class object.
     setattr(cls, "new", staticmethod(cls))
-    # Class-level `var` initialisers, evaluated now that the class exists. `eval` sees
-    # the class namespace's *names* through the module globals, so `MELEE_DAMAGE` and
-    # other constants resolve exactly as GDScript resolves them in class scope.
-    # An enum translates to a dict; GDScript code writes `Phase.WINDUP`, so expose the
-    # members as attributes on a namespace that also behaves like the original mapping.
     from types import SimpleNamespace
 
+    # An enum translates to a dict; GDScript code writes `Phase.WINDUP`, so expose the
+    # members as attributes on a namespace that also behaves like the original mapping.
     for member in dir(cls):
         value = getattr(cls, member)
         if isinstance(value, dict) and value and all(
@@ -825,22 +903,61 @@ def _finalise(namespace: dict[str, object], name: str) -> type:
         ):
             setattr(cls, member, SimpleNamespace(**value))
 
+    # Enum namespaces are also exposed at module level: a class-scope initialiser such as
+    # `var state: AiState = AiState.IDLE` is evaluated with nothing qualified, so the name
+    # must resolve there.
+    for member in dir(cls):
+        if isinstance(getattr(cls, member), SimpleNamespace):
+            namespace[member] = getattr(cls, member)
+
+    # The registry a static function reads from: its own class (for `World.new(...)`),
+    # its methods (so one static helper can call another) and, once computed below, its
+    # constants. The entry was created by the emitted `_CLASS_NS.setdefault(...)` line
+    # before the class body ran, so this is the same dict the body already saw.
+    registry = namespace["_CLASS_NS"].setdefault(name, {})
+    registry[name] = cls
+    for member, entry in cls.__dict__.items():
+        if not member.startswith("__"):
+            registry.setdefault(member, entry)
+
     pending = getattr(cls, "_PENDING_VARS", [])
     # Evaluate in declaration order, so a const written in terms of an earlier const sees
     # the value GDScript would see. Each one is bound into the evaluation namespace as it
     # is computed; without that, `MELEE_RANGE_MILLI = 20 * THOUSANDTHS` would raise.
+    # No `locals` dict: an empty one would make every free name resolve through the
+    # globals alone, and the class binding below would be invisible.
     scope = dict(namespace)
-    # Enums are class attributes, not namespace entries, but GDScript lets an initialiser
-    # write `Phase.WINDUP`; expose them while evaluating.
+    scope[name] = cls
     for member in dir(cls):
         if not member.startswith("__"):
             scope.setdefault(member, getattr(cls, member))
     for member, value_source in pending:
-        value = eval(value_source, scope, {})  # noqa: S307 - own translation output
+        value = eval(value_source, scope)  # noqa: S307 - own translation output
         setattr(cls, member, value)
         scope[member] = value
+        registry[member] = value
+
+    # Patch defaults that were written in terms of a class constant: the constant exists
+    # now, so the real value replaces the `None` placeholder.
+    patched: dict[tuple[str, str], object] = {}
+    for func_name, param, source in getattr(cls, "_DEFERRED_DEFAULTS", []):
+        patched[(func_name, param)] = eval(source, scope)  # noqa: S307
+    for (func_name, param), value in patched.items():
+        raw = cls.__dict__.get(func_name, getattr(cls, func_name))
+        # A staticmethod wraps the function; its defaults live on the wrapped function.
+        func = raw.__func__ if isinstance(raw, staticmethod) else raw
+        defaults = list(func.__defaults__ or ())
+        names = list(func.__code__.co_varnames[: func.__code__.co_argcount])
+        # `__defaults__` covers only the trailing parameters that have defaults, so the
+        # index counts from the right.
+        index = len(defaults) - (len(names) - names.index(param))
+        defaults[index] = value
+        func.__defaults__ = tuple(defaults)
+
     if pending:
         delattr(cls, "_PENDING_VARS")
+    if getattr(cls, "_DEFERRED_DEFAULTS", None):
+        delattr(cls, "_DEFERRED_DEFAULTS")
     return cls  # type: ignore[return-value]
 
 
@@ -857,6 +974,19 @@ def _class_name_in(namespace: dict[str, object]) -> str:
         if isinstance(value, type):
             return key
     raise GsSubsetError("translated source defined no class")
+
+
+def _declared_class_name(text: str) -> str:
+    """The `class_name` a file declares, read from its source.
+
+    `_class_name_in` cannot identify a file's own class once `depends` has injected
+    siblings: an injected class would be found first, and `_finalise` would then be
+    pointed at the wrong class.
+    """
+    m = re.search(rf"^class_name\s+({_IDENT})\s*$", text, re.MULTILINE)
+    if not m:
+        raise GsSubsetError("source declares no class_name")
+    return m.group(1)
 
 
 def _namespace() -> dict[str, object]:
@@ -881,16 +1011,28 @@ def load_source(source: str, label: str = "<translated>") -> type:
     name = _class_name_in(namespace)
     # The namespace passed to exec is the globals of the translated methods, so the
     # `global _CLASS_NS` in a translated static method resolves to this very dict.
-    namespace["_CLASS_NS"][name] = namespace[name].__dict__
+    # `_finalise` fills the entry; a class `__dict__` is a mappingproxy and cannot be.
     return _finalise(namespace, name)
 
 
-def load(path: str | Path) -> dict[str, object]:
-    """Translate a `.gd` file and execute the result, returning its namespace."""
+def load(path: str | Path, depends: list[str] | None = None) -> dict[str, object]:
+    """Translate a `.gd` file and execute the result, returning its namespace.
+
+    `depends` names sibling files whose `class_name`s this one refers to. GDScript
+    resolves those globally (Godot registers them in its global script class cache);
+    Python does not, so each dependency is loaded first and its class injected as a
+    global here.
+    """
     text = Path(path).read_text(encoding="utf-8")
     namespace = _namespace()
+    for dep in depends or []:
+        dep_ns = load(dep)
+        dep_name = _declared_class_name(Path(dep).read_text(encoding="utf-8"))
+        namespace[dep_name] = dep_ns[dep_name]
+        # A dependency's static functions reach their own class through its registry
+        # entry; `setdefault` keeps the one `_finalise` already filled for it.
+        namespace["_CLASS_NS"].setdefault(dep_name, dep_ns["_CLASS_NS"].get(dep_name, {}))
     exec(compile(translate(text), str(path), "exec"), namespace)  # noqa: S102
-    name = _class_name_in(namespace)
-    namespace["_CLASS_NS"][name] = namespace[name].__dict__
+    name = _declared_class_name(text)
     _finalise(namespace, name)
     return namespace
