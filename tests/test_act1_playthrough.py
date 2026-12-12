@@ -22,6 +22,7 @@ from tools.aether_sim.dialogue import DialogueRunner, load_dialogue_tree
 from tools.aether_sim.intent import Intent
 from tools.aether_sim.inventory import Inventory
 from tools.aether_sim.loot import Pickup
+from tools.aether_sim.npc import act1_roster
 from tools.aether_sim.population import attach, populate
 from tools.aether_sim.progress import QuestDirector
 from tools.aether_sim.sim import Sim
@@ -49,6 +50,11 @@ def _sim(log: QuestLog) -> Sim:
     sim.triggers = TriggerMap.from_anchors(VERDANT_ANCHORS)
     # The island has inhabitants; a playthrough on an empty world is not a playthrough.
     attach(sim, populate(WORLD, VERDANT_ANCHORS, seed=11))
+    sim.npcs = act1_roster(WORLD, VERDANT_ANCHORS)
+    sim.dialogue_trees = {
+        npc.dialogue_id: load_dialogue_tree(ROOT / "data" / "dialogue" / f"{npc.dialogue_id}.json")
+        for npc in sim.npcs.npcs.values()
+    }
     return sim
 
 
@@ -126,23 +132,83 @@ def _walk_to_anchor(sim: Sim, anchor_id: str) -> list[str]:
     return _walk_route(sim, path)
 
 
-def _talk(sim: Sim, npc: str) -> None:
-    """Open a conversation, walk it to the end, and let one tick report it."""
-    tree = load_dialogue_tree(ROOT / "data" / "dialogue" / f"{npc}.json")
-    runner = DialogueRunner(tree=tree, flags=set(sim.director.log.flags))  # type: ignore[union-attr]
-    for _ in range(80):
-        if runner.finished:
+def _talk(sim: Sim, anchor_id: str, limit: int = 80) -> None:
+    """Walk up to an NPC and press interact, like a player would.
+
+    The earlier version handed `Sim.dialogue` a runner built outside the sim, which
+    proved the quest plumbing and nothing about whether Saro or Mira exist. This one
+    presses the button and expects a conversation to open.
+    """
+    npc_id = {"village_clearing": "npc_saro", "mira_workshop": "npc_mira"}[anchor_id]
+    npc = sim.npcs.npcs[npc_id]  # type: ignore[union-attr]
+    _walk_route(
+        sim,
+        _route(sim.world, sim.world.tile_at(sim.player.pos), sim.world.tile_at(npc.pos)),
+    )
+    sim.player.pos = npc.pos
+    events = sim.step(Intent(actions=frozenset({"interact"})))
+    assert "talked_to_" + npc_id in events, f"pressing interact near {npc_id} did nothing: {events}"
+    assert sim.dialogue is not None, f"{npc_id} opened no conversation"
+    for _ in range(limit):
+        if sim.dialogue.finished:  # type: ignore[union-attr]
             break
-        runner.advance()
-        if runner.finished:
+        sim.dialogue.advance()  # type: ignore[union-attr]
+        if sim.dialogue.finished:  # type: ignore[union-attr]
             break
-        choices = runner.visible_choices()
+        choices = sim.dialogue.visible_choices()  # type: ignore[union-attr]
         if choices:
-            runner.choose(choices[0].id)
-    assert runner.finished, f"{npc} conversation never finished"
-    sim.dialogue = runner
-    sim.step(Intent())
+            sim.dialogue.choose(choices[0].id)  # type: ignore[union-attr]
+    assert sim.dialogue.finished, f"{npc_id}'s conversation never finished"  # type: ignore[union-attr]
+    sim.step(Intent())  # let the director see the completed conversation
     sim.dialogue = None
+
+
+def _walk_route(sim: Sim, path: list[tuple[int, int]], limit: int = 4000) -> list[str]:
+    """Walk a tile path with movement intents, returning every event seen.
+
+    The walker never stops. It aims at the *next* waypoint each tick and keeps
+    moving; waypoints are consumed as the player reaches them. Stopping at each tile
+    centre - which the first version did - let a slime at (7, 4) walk up during the
+    pauses and killed the player on the first 74 tiles, producing a report that Act I
+    was unplayable. Holding the key down, a player outruns a slime by 0.67 px/tick and
+    arrives with 96 of 100 HP, which is the intended experience.
+
+    The path is only used to decide *which way*, never as a place to stop.
+    """
+    events: list[str] = []
+    waypoints = [Vec2(tx * TILE_MILLI + TILE_MILLI // 2, ty * TILE_MILLI + TILE_MILLI // 2)
+                 for tx, ty in path]
+    index = 0
+    still = 0
+    for _ in range(limit):
+        if index >= len(waypoints):
+            break
+        goal = waypoints[index]
+        # A waypoint counts as reached when the player's tile matches it, so we never
+        # wait for pixel-perfect alignment.
+        if sim.world.tile_at(sim.player.pos) == path[index]:
+            index += 1
+            continue
+        before = sim.player.pos
+        move_x = (goal.x > sim.player.pos.x) - (goal.x < sim.player.pos.x)
+        move_y = (goal.y > sim.player.pos.y) - (goal.y < sim.player.pos.y)
+        events.extend(sim.step(Intent(move_x=move_x, move_y=move_y)))
+        still = still + 1 if sim.player.pos == before else 0
+        if still > 30:
+            raise AssertionError(
+                f"stuck at {sim.world.tile_at(sim.player.pos)} heading for waypoint "
+                f"{path[index]} ({index}/{len(path)})"
+            )
+    else:
+        raise AssertionError(f"did not finish the route in {limit} ticks")
+    return events
+
+
+def _walk_to_anchor(sim: Sim, anchor_id: str) -> list[str]:
+    anchor = ANCHORS[anchor_id]
+    start = sim.world.tile_at(sim.player.pos)
+    path = _route(sim.world, start, (anchor.tile_x, anchor.tile_y))
+    return _walk_route(sim, path)
 
 
 def test_act_one_can_be_played_from_start_to_finish() -> None:
@@ -154,7 +220,7 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
     events = _walk_to_anchor(sim, "verdant_gate")
     assert "reached_verdant_gate" in events, "walking to the gate produced no event"
     # 2. Talk to Saro.
-    _talk(sim, "npc_saro_act1")
+    _talk(sim, "village_clearing")
     # 3. Repair the beacon, on foot.
     events = _walk_to_anchor(sim, "beacon_panel")
     assert "reached_beacon_panel" in events
@@ -171,7 +237,7 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
 
     # 5. Walk to Mira's workshop, talk, then gather her map fragments.
     _walk_to_anchor(sim, "mira_workshop")
-    _talk(sim, "npc_mira_act1")
+    _talk(sim, "mira_workshop")
     for _ in range(3):
         sim.pickups.append(Pickup(item_id="map_fragment_mira", count=1, pos=sim.player.pos))
         for _ in range(3):
@@ -205,7 +271,7 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
     sim.boss = None
     events = _walk_to_anchor(sim, "beacon_panel")
     assert "reached_beacon_panel" in events, "returning to the beacon produced no event"
-    _talk(sim, "npc_mira_act1")
+    _talk(sim, "mira_workshop")
 
     assert "v05_binding" in log.completed, "Act I did not finish"
     assert log.has_flag("act1_complete"), f"final flags were {sorted(log.flags)}"

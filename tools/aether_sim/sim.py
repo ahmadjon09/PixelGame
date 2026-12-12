@@ -24,6 +24,7 @@ from .enemy import Enemy
 from .inventory import Inventory
 from .loot import Pickup, roll_for
 from .intent import Intent
+from .npc import NpcRoster
 from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
 from .triggers import TriggerMap
 from .vec import MILLI, Vec2
@@ -95,6 +96,14 @@ class Sim:
     #: Spatial triggers. When set, walking into an anchor fires `player_reached`
     #: once, instead of a test having to feed that event by hand.
     triggers: TriggerMap | None = None
+    #: People standing in the world. When set, `interact` finds the nearest one in
+    #: range and opens their conversation instead of only logging "interacted".
+    npcs: NpcRoster | None = None
+    #: The NPC the player is currently talking to, if any.
+    talking_to: str | None = None
+    #: Dialogue trees by id, so `interact` can open the conversation the NPC points
+    #: at without a caller wiring a runner first.
+    dialogue_trees: dict[str, object] | None = None
     boss_loot_table: str = "boss_forest_guardian"
     #: Internal books: which corpses/ bosses already paid out, and whose death
     #: has already been announced.
@@ -134,7 +143,7 @@ class Sim:
         if intent.has_attack:
             self._begin_swing()
         if intent.has_interact:
-            self.events.append("interacted")
+            self._interact()
 
         self._check_triggers()
         self.player.tick_dash()
@@ -146,6 +155,42 @@ class Sim:
         self.tick += 1
         self._feed_director()
         return list(self.events)
+
+    def _interact(self) -> None:
+        """Open a conversation with the nearest NPC in range, or report the miss.
+
+        Same reach as melee (20 px): one "close enough" number for the whole game.
+        A miss emits ``interacted_with_nothing`` rather than a silent no-op, because a
+        button that does nothing is indistinguishable from a broken button.
+        """
+        if self.npcs is None:
+            self.events.append("interacted")
+            return
+        npc = self.npcs.nearest(self.player.pos)
+        if npc is None:
+            self.events.append("interacted_with_nothing")
+            return
+        self.talking_to = npc.id
+        self.events.append("talked_to_" + npc.id)
+        self._open_dialogue(npc)
+
+    def _open_dialogue(self, npc) -> None:
+        """Open the NPC's conversation, if the trees were supplied.
+
+        Kept separate and tolerant: a sim that has NPCs but no trees is a legitimate
+        configuration (the roster is still useful for pacing and collision). What it
+        must not do is silently pretend a conversation started.
+        """
+        if self.dialogue_trees is None:
+            return
+        tree = self.dialogue_trees.get(npc.dialogue_id)
+        if tree is None:
+            self.events.append("dialogue_missing_" + npc.dialogue_id)
+            return
+        from .dialogue import DialogueRunner
+
+        flags = set(self.director.log.flags) if self.director is not None else set()
+        self.dialogue = DialogueRunner(tree=tree, flags=flags)  # type: ignore[arg-type]
 
     def _check_triggers(self) -> None:
         """Emit ``reached_<anchor>`` when the player walks into an anchor.
