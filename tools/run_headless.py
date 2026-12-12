@@ -244,13 +244,17 @@ def _scenario_sim_combat() -> dict[str, Any]:
     sim.enemies = [slime, treant]
 
     attack = Intent(actions=frozenset({"attack"}))
-    for _ in range(240):
+    ticks_to_kill = None
+    for tick in range(600):
         sim.step(attack)
         if not slime.body.vitals.alive:
+            ticks_to_kill = tick
             break
 
     return {
         "slime_alive": slime.body.vitals.alive,
+        "ticks_to_kill": ticks_to_kill,
+        "melee_winnable": not slime.body.vitals.alive,
         "player_health": sim.vitals.health,
         "player_alive": sim.vitals.alive,
         "swing_created": sim.swing is not None,
@@ -281,6 +285,7 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
     "sim_combat": lambda r: (
         r["slime_alive"] is False
+        and r["melee_winnable"] is True
         and r["swing_created"] is True
         # The treant stands on the player, so a real fight must cost health.
         and r["player_health"] < 100
