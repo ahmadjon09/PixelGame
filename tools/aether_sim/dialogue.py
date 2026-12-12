@@ -174,13 +174,20 @@ class DialogueRunner:
             raise DialogueError(f"current line {self.current!r} does not exist") from None
 
     def advance(self) -> Line:
-        """Show the current line and move to its next line if it is linear."""
+        """Show the current line and move to its next line if it is linear.
+
+        Returns the line that was just shown. A line whose gate is unmet is skipped
+        rather than shown as an empty box. When a linear line leads on, the *next*
+        line becomes current - so callers that want the line now on screen should
+        read `current`, and `seen` records every line the player was actually shown.
+        """
         line = self.current_line()
         if not self._line_visible(line):
-            # A gated line is skipped, not shown as an empty box.
             if line.next_line:
                 self.current = line.next_line
                 return self.advance()
+            # The gate is unmet and there is nowhere else to go: the conversation
+            # ends without ever showing this line, so it is not added to `seen`.
             self.finished = True
             return line
 
@@ -206,6 +213,13 @@ class DialogueRunner:
             raise DialogueError(
                 f"line {line.id!r} is not available yet, so its choices cannot be taken"
             )
+        # Taking a choice proves the player was shown the line. It was missing from
+        # `seen`, so `repeat: "once"` never suppressed a branch node: Mira's
+        # `final_choice` - the entire Act I ending - could be offered again on a
+        # later visit, and `seen` (the honest record of what the player saw) did
+        # not contain it at all.
+        self.seen.add(line.id)
+        self.flags.update(line.sets_flags)
         self.flags.update(choice.sets_flags)
         self.current = choice.goto
         return self.current_line()

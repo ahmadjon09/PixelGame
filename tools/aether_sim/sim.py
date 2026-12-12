@@ -25,9 +25,14 @@ from .inventory import Inventory
 from .loot import Pickup, roll_for
 from .intent import Intent
 from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
+from .triggers import TriggerMap
 from .vec import MILLI, Vec2
 from .vitals import DASH_COST, Vitals
 from .world import TILE_MILLI, World
+
+#: The player's body id. `_player_combatant` builds it with 0; triggers use the
+#: same constant so the two cannot drift apart.
+PLAYER_BODY_ID: int = 0
 
 #: Default world used by scenarios: a room with two pillars and a wall.
 WORLD: World = World.from_ascii(
@@ -87,6 +92,9 @@ class Sim:
     #: Dialogue runner, when a conversation is open. Its completion is what
     #: satisfies `talk_to` objectives.
     dialogue: object | None = None
+    #: Spatial triggers. When set, walking into an anchor fires `player_reached`
+    #: once, instead of a test having to feed that event by hand.
+    triggers: TriggerMap | None = None
     boss_loot_table: str = "boss_forest_guardian"
     #: Internal books: which corpses/ bosses already paid out, and whose death
     #: has already been announced.
@@ -128,6 +136,7 @@ class Sim:
         if intent.has_interact:
             self.events.append("interacted")
 
+        self._check_triggers()
         self.player.tick_dash()
         self.events.extend(self._step_boss())
         self._advance_combat()
@@ -138,6 +147,20 @@ class Sim:
         self._feed_director()
         return list(self.events)
 
+    def _check_triggers(self) -> None:
+        """Emit ``reached_<anchor>`` when the player walks into an anchor.
+
+        The event carries the anchor id, which is also the quest target, so
+        `_feed_director` can hand it to the director without a lookup table. Firing
+        is edge-triggered and once-only per body - see `TriggerZone.enter`.
+        """
+        if self.triggers is None:
+            return
+        for zone_id in self.triggers.entering(PLAYER_BODY_ID, self.player.pos):
+            self.events.append(self.REACHED_PREFIX + zone_id)
+
+    #: Prefix that turns a trigger event into a `player_reached` quest event.
+    REACHED_PREFIX: str = "reached_"
     #: Prefix that turns a pickup event into a `collected` quest event.
     PICKUP_PREFIX: str = "picked_up_"
 
@@ -159,6 +182,9 @@ class Sim:
             elif event.startswith(self.PICKUP_PREFIX):
                 item_id = event[len(self.PICKUP_PREFIX):]
                 feed.append(("collected", item_id, 1))
+            elif event.startswith(self.REACHED_PREFIX):
+                anchor_id = event[len(self.REACHED_PREFIX):]
+                feed.append(("player_reached", anchor_id, 1))
         dialogue_event = self.dialogue.completed_event() if self.dialogue is not None else None
         if dialogue_event:
             feed.append((dialogue_event, self.dialogue.npc_target(), 1))  # type: ignore[union-attr]
