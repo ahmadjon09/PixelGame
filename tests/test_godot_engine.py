@@ -138,8 +138,23 @@ def test_the_ported_logic_answers_correctly_inside_the_engine() -> None:
 
 
 def test_the_probe_exposes_no_parse_error() -> None:
-    """Guard against the probe above passing because it silently failed to run."""
-    result = _run("--check-only", "-s", str(GODOT_HOME / "enemy_probe.gd"))
-    if not (GODOT_HOME / "enemy_probe.gd").exists():
-        pytest.skip("probe not written yet")
-    assert "Parse Error" not in result.stdout
+    """Guard against the probe above passing because it silently failed to run.
+
+    The probe file is written here rather than assumed to exist: a test that depends on
+    another test having run first is a test that skips when the order changes, and a
+    silent skip is worse than a failure.
+    """
+    probe = GODOT_HOME / "probe_parse.gd"
+    GODOT_HOME.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        "extends SceneTree\n"
+        "\n"
+        "func _init() -> void:\n"
+        '\tvar e := Enemy.spawn("wolf", Vector2i(0, 0), 1)\n'
+        "\tprint(e.enemy_profile.damage)\n"
+        "\tquit()\n",
+        encoding="utf-8",
+    )
+    result = _run("--check-only", "-s", str(probe))
+    assert "Parse Error" not in result.stdout, result.stdout
+    assert "SCRIPT ERROR" not in result.stdout, result.stdout
