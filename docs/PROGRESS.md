@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **277 passed** · Headless: **8/8**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **319 passed** · Headless: **10/10**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -39,10 +39,15 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P7-04 | Dushman patrul marshrutlari | ✅ logic | 12 test; PATROL endi haqiqatan harakatlanadi | PR #21, `docs/verification/P7-04.md` |
 | P7-05 | Dushman hujjati o'yinchiga zarar yetkazadi | ✅ logic | 13 test + headless `encounter` | PR #22, `docs/verification/P7-05.md` |
 | P7-06 | O'lim → loot → sumka zanjiri | ✅ logic | 10 test + headless `loot` | PR #23, `docs/verification/P7-06.md` |
+| P7-07 | Boss patternlari o'yinchiga zarar yetkazadi | ✅ logic | 10 test + headless `boss_damage` | PR #25, `docs/verification/P7-07.md` |
+| P7-08 | Boss o'limi loot beradi va o'zini e'lon qiladi | ✅ logic | 8 test | PR #26, `docs/verification/P7-08.md` |
+| P7-09 | G'alaba aynan bir marta xabar qilinadi | ✅ logic | 5 test | PR #27, `docs/verification/P7-09.md` |
+| P4-02 | Simulyatsiyada haqiqiy jang (dushman o'lmasligi tuzatildi) | ✅ logic | 13 test + headless `sim_combat` | PR #28, `docs/verification/P4-02.md` |
+| P4-03 | Dushman o'yinchi masofasidan uzoqdan urmaydi | ✅ logic | 6 test; 1.0/1.0/1.5 tile | PR #29, `docs/verification/P4-03.md` |
 | P8-01 | Kun/tun, ob-havo, dunyo hodisalari | ✅ logic | 16 test | PR #17, `docs/verification/P8-01.md` |
 | P9-01 | Crafting, sandiq, ferma uchastkalari | ✅ logic | 13 test, 4 retsept | PR #18, `docs/verification/P9-01.md` |
 
-**Har bir qator:** `python -m pytest` → **277 passed**; `python tools/run_headless.py` → **8 passed, 0 failed**.
+**Har bir qator:** `python -m pytest` → **319 passed**; `python tools/run_headless.py` → **10 passed, 0 failed**.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
@@ -86,7 +91,19 @@ Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faq
 
 ## Keyingi ishlar (mantiq qatlamida, bloklanmagan)
 
-1. Dushman o'limi animatsiyasi va o'lim holatining saqlanishi.
-2. Boss → o'yinchi zarari `Encounter` orqali (hozir `boss.apply_damage` alohida yo'l).
-3. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint bilan tekshiriladi).
-4. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only) — art yo'q, lekin joylashuv hujjatlashadi.
+1. `Sim` va `Encounter` ni bitta o'yin tsikliga birlashtirish (hozir ikki yo'l).
+2. O'yinchining zarbasi uchun cooldown/stamina (hozir cheksiz spam).
+3. Dushman o'limi: animatsiya, o'lik jasadning saqlanishi.
+4. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint toza).
+5. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
+
+## Sessiya natijasi (2026-12-12, PR #19–#29)
+
+11 PR birlashtirildi. Testlar 160 → **319**. Headless stsenariylar 6 → **10**.
+Eng muhim topilmalar, hammasi haqiqiy o'yin tsikli sinovidan:
+- dushman bir marta urilgach **abadiy o'lmas** edi (`Vitals.tick()` chaqirilmagan);
+- har bir dushman o'yinchi yeta olmaydigan masofadan urar edi — melee **yutib bo'lmaydigan** jang edi;
+- boss o'yinchini **hech qachon** o'ldirmas edi (hodisa bor, zarar yo'q);
+- boss o'limi hech narsa bermas edi (loot jadvali bor, chaqiruvchi yo'q);
+- `loot.py` butun moduli **hech qayerdan** chaqirilmas edi;
+- g'alaba ikki marta e'lon qilinar edi (ikki egasi bir xil hodisaga).
