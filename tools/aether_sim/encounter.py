@@ -196,11 +196,21 @@ class Encounter:
         return events
 
     def _sim(self, world: World | None) -> "Sim":
-        """Build (or reuse) the `Sim` this encounter drives."""
+        """Build (or reuse) the `Sim` this encounter drives.
+
+        Re-binding `sim.vitals` on every call matters: `Sim.vitals` is a plain
+        attribute that callers reassign (`sim.vitals = Vitals()` on respawn, in tests,
+        and in the arena setup). Without this the encounter would keep reading the
+        player's *old* Vitals while the sim damaged the new one, and both sides would
+        report 100 HP while a fight was happening.
+        """
         sim = self._sim_state
         if sim is not None:
             if world is not None and sim.world is not world:
                 sim.world = world
+            # Do *not* write the player's vitals back into the sim here: the sim owns
+            # health (see `_sync_from`), and pushing the old object back in undid any
+            # respawn the sim had done between ticks.
             return sim
         from .sim import Sim
 
@@ -225,7 +235,14 @@ class Encounter:
         return sim
 
     def _sync_from(self, sim: "Sim") -> None:
-        """Copy the sim's mutable state back onto the public fields."""
+        """Copy the sim's mutable state back onto the public fields.
+
+        Re-binds `player.vitals` from the sim rather than the other way round: the sim
+        is the owner (see `_sim`), so if it replaced its Vitals object that new object
+        is the truth and the encounter must follow it.
+        """
+        if self.player.vitals is not sim.vitals:
+            self.player.vitals = sim.vitals
         self.enemies = sim.enemies
         self.boss = sim.boss
         self.pickups = sim.pickups
