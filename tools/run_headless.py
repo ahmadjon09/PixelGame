@@ -184,6 +184,44 @@ def _scenario_loot() -> dict[str, Any]:
     }
 
 
+def _scenario_boss_damage() -> dict[str, Any]:
+    """The Forest Guardian must be able to kill a player who stands still (P7-07).
+
+    Before this, boss attacks ended at an event string: a player could stand in
+    the arena forever and keep 100 HP.
+    """
+    from tools.aether_sim.boss import BossFight
+    from tools.aether_sim.combat import Combatant
+    from tools.aether_sim.encounter import Encounter
+    from tools.aether_sim.vitals import Vitals
+    from tools.aether_sim.world import TILE_MILLI
+
+    centre = Vec2(10 * TILE_MILLI, 10 * TILE_MILLI)
+    body = Combatant(
+        name="forest_guardian",
+        vitals=Vitals(max_health=200, health=200),
+        pos=centre,
+        body_id=99,
+    )
+    fight = BossFight(body=body, arena_center=centre)
+    fight.begin()
+    player = Combatant(
+        name="player",
+        vitals=Vitals(health=100, max_health=100),
+        pos=centre,
+        body_id=0,
+    )
+    encounter = Encounter(player=player, enemies=[], boss=fight, award_loot=False)
+    encounter.run(1200)
+    return {
+        "player_health": player.vitals.health,
+        "boss_hits": len(encounter.hits),
+        "total_damage": encounter.total_damage(),
+        "boss_phase": fight.phase.value,
+        "single_hit_max": max((h.health_lost for h in encounter.hits), default=0),
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -193,6 +231,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "telegraph": _scenario_telegraph,
     "encounter": _scenario_encounter,
     "loot": _scenario_loot,
+    "boss_damage": _scenario_boss_damage,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -204,6 +243,13 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
     "loot": lambda r: r["death_seen"] and len(r["pickups"]) >= 1 and r["bag_total"] >= 1,
+    "boss_damage": lambda r: (
+        r["player_health"] < 100
+        and r["boss_hits"] >= 3
+        and r["total_damage"] > 0
+        # i-frames cap a single landed pattern at the largest possible damage.
+        and r["single_hit_max"] <= 14
+    ),
     "encounter": lambda r: (
         r["player_health"] < 100
         and r["hits_landed"] >= 1
