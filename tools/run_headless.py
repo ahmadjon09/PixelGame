@@ -23,10 +23,18 @@ if str(ROOT) not in sys.path:
 
 from tools.aether_sim.content import ItemDatabase, QuestDatabase, validate_quest_item_references  # noqa: E402
 from tools.aether_sim.intent import Intent  # noqa: E402
+from tools.aether_sim.combat import (  # noqa: E402
+    MELEE_WINDUP_TICKS,
+    Combatant,
+    MeleeAttack,
+    Telegraph,
+    resolve_melee,
+)
 from tools.aether_sim.scenarios.reflect import reflect  # noqa: E402
 from tools.aether_sim.sim import Sim  # noqa: E402
 from tools.aether_sim.state import GameState, run_chain  # noqa: E402
-from tools.aether_sim.vec import Vec2  # noqa: E402
+from tools.aether_sim.vitals import Vitals  # noqa: E402
+from tools.aether_sim.vec import MILLI, Vec2  # noqa: E402
 
 CHAIN = ["v01_beacon", "v02_shards", "v03_map", "v04_guardian", "v05_binding"]
 
@@ -80,11 +88,36 @@ def _scenario_reflect() -> dict[str, Any]:
     }
 
 
+def _scenario_melee() -> dict[str, Any]:
+    """One full swing against a training dummy, following the real timeline."""
+    dummy = Combatant(name="dummy", vitals=Vitals(), pos=Vec2(10 * MILLI, 0), body_id=1)
+    attack = MeleeAttack(facing=Vec2(1, 0))
+    origin = Vec2(0, 0)
+    total_hits = 0
+    for _ in range(MELEE_WINDUP_TICKS + 12):
+        attack.tick()
+        total_hits += len(resolve_melee(attack, origin, [dummy]))
+    return {
+        "hits": total_hits,
+        "dummy_health": dummy.vitals.health,
+        "finished": attack.is_finished,
+    }
+
+
+def _scenario_telegraph() -> dict[str, Any]:
+    """An enemy warning must fire exactly once, after a visible delay."""
+    telegraph = Telegraph(ticks_until_active=12, damage=15)
+    fired = [i for i in range(20) if telegraph.tick()]
+    return {"fired_at_tick": fired, "count": len(fired)}
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
     "quests": _scenario_quests,
     "reflect": _scenario_reflect,
+    "melee": _scenario_melee,
+    "telegraph": _scenario_telegraph,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -93,6 +126,8 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "collision": lambda r: r["blocked"] is True and r["ticks"] == 120,
     "quests": lambda r: r["completed"] == 5 and r["act1_complete"] and r["round_trip_ok"],
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
+    "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
+    "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
 }
 
 
