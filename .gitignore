@@ -1,0 +1,56 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Godot-specific ignores
+.import/
+export.cfg
+export_presets.cfg
+.import/
+
+# Imported translations (automatically generated from CSV files)
+*.translation
+
+# Mono-specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+# System / editor
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Exported builds — never commit binaries
+build/
+dist/
+*.exe
+*.pck
+*.zip
+!docs/**/*.zip
+
+# Local verification caches and tooling (never committed)
+.cache/
+.local/
+.venv/
+.godot-tools/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local secrets and machine-specific files
+.env
+.env.*
+*.local
+
+# ---------------------------------------------------------------------------
+# Deliberately NOT ignored
+#   assets/**            -> tracked, every file must be listed in assets/CREDITS.md
+#   data/**              -> item/quest/dialogue data is versioned
+#   docs/planning/**     -> source-of-truth document copies
+# ---------------------------------------------------------------------------
