@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **424 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **458 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -57,8 +57,13 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P6-06 | Act I haqiqiy 100×100 orolda o‘ynaladi | ✅ logic | BFS yo‘l, orol bog‘langanligi testi | PR #39, `docs/verification/P6-06.md` |
 | P6-07 | Orol jonzotlar bilan to‘ldiriladi | ✅ logic | 12 test; 15 jonzot, xavfsiz zonalar | PR #40, `docs/verification/P6-07.md` |
 | P6-08 | NPC lar dunyoda mavjud; bo‘ri balansi | ✅ logic | 18 test; **yutib bo‘lmaydigan bo‘ri** tuzatildi | PR #41, `docs/verification/P6-08.md` |
+| P4-07 | `Encounter` — `Sim` ustida yupqa adapter | ✅ logic | 374 → 267 satr, 0 dublikat qoida | PR #43, `docs/verification/P4-07.md` |
+| P3-03 | Bitta salomatlik egasi, test bilan majburlangan | ✅ logic | 7 test; `Player.vitals` yo‘qligi qulflangan | PR #44, `docs/verification/P3-03.md` |
+| P4-08 | Hujum vaqt va stamina talab qiladi | ✅ logic | 5 → 3 swing/s, cheklangan | PR #45, `docs/verification/P4-08.md` |
+| P7-11 | O‘lgan dushman jasad qoldiradi | ✅ logic | 8 test; `corpse_<nom>` + joy + tick | PR #46, `docs/verification/P7-11.md` |
+| P1-02 | GDScript porti boshlandi: `Vec2i` | ✅ logic (B-01) | gdlint toza; parity **faylni o‘qiydi** | PR #47, `docs/verification/P1-02.md` |
 
-**Har bir qator:** `python -m pytest` → **424 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
+**Har bir qator:** `python -m pytest` → **458 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
@@ -102,14 +107,16 @@ Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faq
 
 ## Keyingi ishlar (mantiq qatlamida, bloklanmagan)
 
-1. **`Encounter` ni butunlay o'chirish** — `Sim` endi bitta tsikl, lekin `Encounter` sinfi hali ham
-   ~20 testda ishlatiladi. Ikkita egasi bir xil qoidalarni yozishda davom etadi.
-2. **Salomatlik egasini birlashtirish** — `Sim.vitals` va `Encounter.player.vitals` hali ikki xil obyekt.
-3. O'yinchining zarbasi uchun cooldown/stamina (hozir cheksiz spam).
-4. Dushman o'limi: animatsiya, o'lik jasadning saqlanishi.
-5. NPC uchun dialog oynasi (mantiq bor, ko'rinish yo'q — B-02).
-6. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint toza).
-7. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
+1. **`Encounter` ni o'chirish** — endi u `Sim` ustida yupqa adapter (PR #43), lekin 45 test hali
+   u orqali ishlaydi. O'chirish = o'sha testlarni `Sim` ga to'g'ridan-to'g'ri qayta yozish.
+2. **GDScript porti davom etishi** — `Vec2i` tayyor; `vitals`, `combat`, `enemy`, `sim`, `world`
+   hali faqat Python. Har modul uchun "faylni o'qi, transkripsiya qilma" yondashuvi kerak (P1-02).
+3. NPC uchun dialog oynasi (mantiq bor, ko'rinish yo'q — B-02).
+4. Dushman o'lishi: animatsiya (jasad ma'lumoti bor, kadrlar yo'q).
+5. Jasadlar muddati — hozir hech qachon yo'qolmaydi.
+6. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
+7. **PROGRESS.md avtomatik tekshirilmaydi** — u 11 PR davomida eskirgan edi; testlar sonini
+   haqiqiy yurgizish bilan solishtiradigan CI qadami kerak (CI B-10 bilan bloklangan).
 
 ## Sessiya natijasi (2026-12-12, PR #30–#41)
 
