@@ -9,9 +9,9 @@
 ## Both are integer grid walks on purpose, so that the version the harness runs and the
 ## version the engine runs cannot disagree on a rounding edge (see P7-02/BUG-003).
 ##
-## `separate` is ported here and takes a plain list of neighbour positions: it does not
-## touch the world, which is why it is portable before `world` is. `has_line_of_sight`
-## needs a world and is therefore **not** ported yet.
+## Both halves are ported. `separate` takes plain neighbour positions and does not touch
+## the world; `has_line_of_sight` walks a `World` grid with Bresenham and stops at the
+## first solid tile it crosses.
 ##
 ## Godot has never run this file (B-01). `tests/test_sight_parity.py` translates the text
 ## and runs that; it proves the arithmetic, not that the engine loads the class.
@@ -72,6 +72,52 @@ static func separate(
 	total_x = clampi(total_x, -max_push, max_push)
 	total_y = clampi(total_y, -max_push, max_push)
 	return {"offset": Vector2i(total_x, total_y), "crowded": crowded, "refused": false}
+
+
+## Bresenham walk between two points; false if any solid tile is crossed.
+##
+## The walk samples tile centres, which is enough for 16x16 tiles and avoids fractional
+## stepping entirely. The start tile is exempt: an enemy standing *in* a wall must still
+## be able to see out of it, otherwise a body that spawns slightly inside geometry is
+## blind forever and the bug looks like an AI problem.
+##
+## The loop is bounded. A pure Bresenham walk is `while true:` and relies on the step
+## direction being right; if `sx`/`sy` ever disagree with `x1`/`y1` the walk never
+## arrives and the enemy hangs the frame instead of misbehaving visibly. The bound is
+## `dx + dy + 2` steps, which is the most a correct walk can take, plus one. Measured
+## with a deliberately flipped `sx`: without the bound the mutant loops forever; with
+## it, the mutant returns a wrong-but-finite answer and the parity test fails.
+static func has_line_of_sight(world: World, start: Vector2i, end: Vector2i) -> bool:
+	var from_cell: Vector2i = world.tile_at(start)
+	var to_cell: Vector2i = world.tile_at(end)
+	var x0: int = from_cell.x
+	var y0: int = from_cell.y
+	var x1: int = to_cell.x
+	var y1: int = to_cell.y
+	var dx: int = absi(x1 - x0)
+	var dy: int = absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx - dy
+	var steps_left: int = dx + dy + 2
+
+	var x: int = x0
+	var y: int = y0
+	while steps_left > 0:
+		steps_left -= 1
+		if (x != x0 or y != y0) and world.is_solid_tile(x, y):
+			return false
+		if x == x1 and y == y1:
+			return true
+		var e2: int = 2 * err
+		if e2 > -dy:
+			err -= dy
+			x += sx
+		if e2 < dx:
+			err += dx
+			y += sy
+	push_error("line of sight walk did not terminate")
+	return false
 
 
 ## Integer square root (Newton's method).
