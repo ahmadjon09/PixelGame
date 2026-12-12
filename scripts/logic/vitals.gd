@@ -50,7 +50,15 @@ var invulnerable_ticks: int = 0
 var alive: bool = true
 
 ## Events for the presentation layer from the last mutation, cleared on each call.
-var events: Array[String] = []
+##
+## Assigned in `_init`, **not** as a class-level `= []`. A GDScript class-level initialiser
+## is evaluated once, so every `Vitals` in the game would push into one shared array and a
+## fresh player would start with the previous fight's events. Python's
+## `field(default_factory=list)` is per-instance; the port must be too. The parity tests
+## could not see this, because the translation re-binds the default for every instance -
+## it is a real-engine-only defect, of the same family as `World.solids` (P1-06) and
+## `MeleeAttack.already_hit` (P1-09).
+var events: Array[String]
 
 
 func _init(
@@ -61,6 +69,7 @@ func _init(
 	max_health = p_max_health
 	max_stamina = p_max_stamina
 	invulnerable_ticks = p_invulnerable_ticks
+	events = []
 	# Mirrors `Vitals.__post_init__`. An out-of-range maximum is a content bug, so it is
 	# reported and clamped to the smallest legal value rather than silently accepted.
 	if max_health <= 0 or max_stamina <= 0:
