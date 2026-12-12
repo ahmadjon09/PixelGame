@@ -12,7 +12,7 @@ Kichik vazifalar (AGENT_QOSHIMCHA_VA_STORY.md §6 mikro-backlog).
 
 | ID | Vazifa | Holat | Gate | Dalil |
 |---|---|---|---|---|
-| **P0-01** | Muhit tekshiruvi (Godot, Git, repo, Drive ruxsatlari) | ✅ | Har band versiya yoki BLOCKED | `docs/ENVIRONMENT.md`, `docs/devlogs/DevLog_P0-01_2026-12-12.md`, commit `0d00504` |
+| **P0-01** | Muhit tekshiruvi (Godot, Git, repo, Drive ruxsatlari) | ✅ | Har band versiya yoki BLOCKED | `docs/ENVIRONMENT.md`, `docs/devlogs/DevLog_P0-01_2026-12-12.md`, commit `0d00504`/`603ae31`, **PR #1** |
 | **P0-02** | Repo sozlash (mavjud ishni saqlash, ignore, README, LICENSE, CONTRIBUTING) | ⬜ keyingi | `git status` toza + ignore qoidalari | — |
 | **P0-03** | Pinned Godot loyiha: minimal main scene | ⏸ **BLOCKED (B-01)** | editor headless import, exit code 0 | Godot binary yo‘q |
 | **P0-04** | Input va collision layers (faqat konfiguratsiya) | ⬜ | project settings bilan test | — |
