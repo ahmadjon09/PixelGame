@@ -135,26 +135,30 @@ class Sim:
         self._feed_director()
         return list(self.events)
 
+    #: Prefix that turns a pickup event into a `collected` quest event.
+    PICKUP_PREFIX: str = "picked_up_"
+
     def _feed_director(self) -> None:
         """Hand this tick's events to the quest adapter, if one is attached.
 
         The target is inferred from the event that fired, because the simulation
         should not have to know quest ids. `boss_defeated` means the guardian;
-        `enemy_died` carries the profile id in the kill event.
+        `picked_up_<item>` becomes a `collected` event for that item, which is what
+        objectives like ``shard_woods`` are waiting for.
         """
         if self.director is None:
             return
-        targets = {
-            "boss_defeated": self.boss.body.name if self.boss else "boss_forest_guardian",
-            "enemy_died": None,
-        }
+        feed: list[tuple[str, str, int]] = []
         for event in list(self.events):
-            if event in targets:
-                target = targets[event]
-                if target is None:
-                    continue
-                completed = self.director.feed([event], target=target)  # type: ignore[attr-defined]
-                self.events.extend("quest_completed_" + q for q in completed)
+            if event == "boss_defeated":
+                name = self.boss.body.name if self.boss else "boss_forest_guardian"
+                feed.append((event, name, 1))
+            elif event.startswith(self.PICKUP_PREFIX):
+                item_id = event[len(self.PICKUP_PREFIX):]
+                feed.append(("collected", item_id, 1))
+        for event, target, amount in feed:
+            completed = self.director.feed([event], target=target, amount=amount)  # type: ignore[attr-defined]
+            self.events.extend("quest_completed_" + q for q in completed)
 
     # -- combat --------------------------------------------------------------
 
