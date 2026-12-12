@@ -12,10 +12,14 @@ from `Vitals`, so there is exactly one health rule in the project.
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
 
 from .combat import Combatant
+from .content import ItemDatabase
 from .enemy import AiState, Enemy
+from .inventory import Inventory, InventoryError
+from .loot import Pickup, roll_for
 from .vec import Vec2
 from .vitals import Vitals
 from .world import World
@@ -60,6 +64,22 @@ class Encounter:
     #: Non-hit events (spotted, patrolling, died) for the presentation layer.
     events: list[str] = field(default_factory=list)
     tick_count: int = 0
+    #: The player's bag. Without it, drops stay on the ground and nothing is collected.
+    inventory: Inventory | None = None
+    #: Item table used to roll drops; without it a death awards nothing.
+    items: ItemDatabase | None = None
+    #: Seeded RNG for drops. Injected so a replay is byte-identical.
+    rng: random.Random | None = None
+    #: Set False for encounters that should not pay loot (boss arenas, tutorials).
+    award_loot: bool = True
+    #: Items lying on the ground. Drops land here; only a successful pickup leaves.
+    pickups: list[Pickup] = field(default_factory=list)
+    #: Live pickups the player's inventory could not take, kept for the UI to show.
+    blocked_pickups: list[Pickup] = field(default_factory=list)
+    #: Enemies already awarded their loot table, so a corpse cannot pay twice.
+    _loot_awarded: set[int] = field(default_factory=set)
+    #: Enemies whose death has already been announced exactly once.
+    _death_seen: set[int] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         if not self.enemies:
@@ -98,8 +118,17 @@ class Encounter:
 
         for enemy in self.enemies:
             if not enemy.body.vitals.alive:
+                # A body killed outside this loop (a melee swing) still emits the
+                # death event and still pays its loot - exactly once.
+                if id(enemy) not in self._death_seen:
+                    self._death_seen.add(id(enemy))
+                    frame_events.append("enemy_died")
+                    frame_events.extend(self._award_loot(enemy))
                 continue
             enemy_events = enemy.tick(self.player.pos, world)
+            if "enemy_died" in enemy_events:
+                self._death_seen.add(id(enemy))
+                frame_events.extend(self._award_loot(enemy))
             if "enemy_attack_lands" in enemy_events:
                 hit = self._resolve_hit(enemy)
                 if hit.health_lost > 0:
@@ -109,8 +138,58 @@ class Encounter:
                 # keep the enemy's own event too; the UI may animate the swing
             frame_events.extend(enemy_events)
 
+        frame_events.extend(self._collect_pickups())
         self.events.extend(frame_events)
         return frame_events
+
+    def _award_loot(self, enemy: Enemy) -> list[str]:
+        """Roll the enemy's table once, at its body position.
+
+        Requires ``items`` and ``rng`` to be configured; a silent no-drop would
+        make "the loot table is not wired" look like "the roll failed".
+        """
+        key = id(enemy)
+        if key in self._loot_awarded:
+            return []
+        if not self.award_loot:
+            # Checked before the wiring check: an arena that intentionally pays
+            # nothing must not have to supply an item table it will never use.
+            return []
+        if self.items is None or self.rng is None:
+            raise EncounterError(
+                "loot cannot be awarded without items and rng; "
+                "construct the encounter with both or set award_loot=False"
+            )
+        self._loot_awarded.add(key)
+        drops = roll_for(enemy.profile.id, self.rng, self.items)
+        for drop in drops:
+            drop.pos = enemy.body.pos
+        self.pickups.extend(drops)
+        if not drops:
+            return ["enemy_dropped_nothing"]
+        return ["enemy_dropped_" + drop.item_id for drop in drops]
+
+    def _collect_pickups(self) -> list[str]:
+        """Magnet-collect anything within reach. Full bag leaves the item on the floor."""
+        if self.inventory is None:
+            return []
+        collected: list[str] = []
+        remaining: list[Pickup] = []
+        for pickup in self.pickups:
+            if not pickup.should_attract(self.player.pos):
+                remaining.append(pickup)
+                continue
+            try:
+                pickup.collect_into(self.inventory)
+            except InventoryError:
+                # The docs are explicit: never delete loot the player cannot carry.
+                self.blocked_pickups.append(pickup)
+                remaining.append(pickup)
+                collected.append("pickup_blocked_full_inventory")
+                continue
+            collected.append("picked_up_" + pickup.item_id)
+        self.pickups = remaining
+        return collected
 
     def _resolve_hit(self, enemy: Enemy) -> EnemyHit:
         damage = enemy.profile.damage

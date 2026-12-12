@@ -134,7 +134,8 @@ def test_dead_enemies_stop_attacking() -> None:
     player = _player(Vec2(2 * TILE_MILLI, 2 * TILE_MILLI))
     biter = _biter(Vec2(3 * TILE_MILLI, 2 * TILE_MILLI))
     biter.body.vitals.take_damage(1_000)
-    encounter = Encounter(player=player, enemies=[biter])
+    # award_loot=False: this test is about attacks stopping, not about drops.
+    encounter = Encounter(player=player, enemies=[biter], award_loot=False)
 
     encounter.run(200, world)
 
@@ -197,3 +198,16 @@ def test_shipped_slime_damages_a_standing_player() -> None:
     encounter.run(600, world)
 
     assert player.vitals.health < 100, "a slime standing on the player did no damage"
+
+
+def test_dead_enemy_event_is_announced_once_even_if_killed_outside_the_loop() -> None:
+    """A melee kill happens outside Encounter.step; the death must still be seen."""
+    enemy = _biter(Vec2(3 * TILE_MILLI, 2 * TILE_MILLI))
+    enemy.body.vitals.take_damage(1_000)
+    encounter = Encounter(
+        player=_player(Vec2(2 * TILE_MILLI, 2 * TILE_MILLI)),
+        enemies=[enemy],
+        award_loot=False,
+    )
+    events = encounter.run(5, World.from_ascii(MAP))
+    assert events.count("enemy_died") == 1, f"expected one death event, got {events}"

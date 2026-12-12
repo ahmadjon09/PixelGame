@@ -143,6 +143,47 @@ def _scenario_encounter() -> dict[str, Any]:
     }
 
 
+def _scenario_loot() -> dict[str, Any]:
+    """Kill an enemy, collect its loot (P7-06).
+
+    The chain that did not exist before: dead body -> loot table -> pickup ->
+    inventory. Uses the 100% treant table so the scenario tests wiring, not dice.
+    """
+    import random
+
+    from tools.aether_sim.enemy import Enemy, spawn
+    from tools.aether_sim.encounter import Encounter
+    from tools.aether_sim.inventory import Inventory
+    from tools.aether_sim.world import TILE_MILLI, World
+
+    items = ItemDatabase.load(ROOT / "data" / "items" / "items_core.json")
+    world = World.from_ascii(["...................."] * 5)
+    player = Combatant(
+        name="player",
+        vitals=Vitals(),
+        pos=Vec2(2 * TILE_MILLI, 2 * TILE_MILLI),
+        body_id=0,
+    )
+    victim = spawn("treant", Vec2(2 * TILE_MILLI, 2 * TILE_MILLI), body_id=3)
+    victim.body.vitals.take_damage(10_000)
+    bag = Inventory(items=items, capacity=8)
+    encounter = Encounter(
+        player=player,
+        enemies=[victim],
+        items=items,
+        rng=random.Random(2026),
+        inventory=bag,
+    )
+    events = encounter.step(world)
+    picked = [e for e in events if e.startswith("picked_up_")]
+    return {
+        "death_seen": "enemy_died" in events,
+        "pickups": picked,
+        "bag_total": sum(bag.count_of(i) for i in items.items),
+        "left_on_ground": len(encounter.pickups),
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -151,6 +192,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "melee": _scenario_melee,
     "telegraph": _scenario_telegraph,
     "encounter": _scenario_encounter,
+    "loot": _scenario_loot,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -161,6 +203,7 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
+    "loot": lambda r: r["death_seen"] and len(r["pickups"]) >= 1 and r["bag_total"] >= 1,
     "encounter": lambda r: (
         r["player_health"] < 100
         and r["hits_landed"] >= 1
