@@ -56,7 +56,13 @@ var ticks_in_phase: int = 0
 var damage: int = MELEE_DAMAGE
 var range_milli: int = MELEE_RANGE_MILLI
 var arc_degrees: int = MELEE_ARC_DEGREES
-var already_hit: Array[int] = []
+## Bodies already struck by **this** swing. Assigned in `_init`, never as a class-level
+## initialiser: a `var already_hit: Array[int] = []` in GDScript is evaluated once for the
+## class, so every swing in the game would share one array and a body hit by any previous
+## swing could never be hit again. Python's `field(default_factory=list)` does the right
+## thing; the port has to do it by hand. Found by the P1-09 sim parity run - the same bug
+## class as `World.solids` (P1-06).
+var already_hit: Array[int]
 var _valid: bool = true
 
 
@@ -67,6 +73,7 @@ func _init(p_facing: Vector2i) -> void:
 		push_error("a melee attack needs a facing direction")
 		_valid = false
 	damage = MELEE_DAMAGE
+	already_hit = []
 
 
 func is_valid() -> bool:
@@ -163,3 +170,32 @@ static func spell_cost_check(stamina_or_mana: int, cost: int) -> bool:
 		push_error("cost must not be negative")
 		return false
 	return stamina_or_mana >= cost
+
+
+## Apply an active melee swing to every eligible target once.
+##
+## Ported from `resolve_melee` in `tools/aether_sim/combat.py`. Returns the targets that
+## actually lost health this tick; a target already hit by this swing, a corpse, and a
+## target outside the arc all stay out of the list.
+##
+## The `lost == 0` case is deliberate and is *not* an error: an enemy that is still inside
+## its own i-frame window takes the swing and shrugs it off. Only a hit that drew blood is
+## recorded in `already_hit`, so a swing that lands on an i-framed body can still land
+## again on a later active tick - which is what makes i-frames a real defensive window
+## rather than a free miss.
+func resolve_melee(attacker_pos: Vector2i, targets: Array) -> Array[Combatant]:
+	var hits: Array[Combatant] = []
+	if not is_active():
+		return hits
+	for target in targets:
+		if already_hit.has(target.body_id):
+			continue
+		if not target.vitals.alive:
+			continue
+		if not can_hit(attacker_pos, target.pos, target.radius):
+			continue
+		var lost: int = target.vitals.take_damage(damage)
+		if lost != 0:
+			already_hit.append(target.body_id)
+			hits.append(target)
+	return hits

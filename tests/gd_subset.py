@@ -22,7 +22,11 @@ translated code computes something different and the comparison fails.
 
 What that does NOT prove
 ------------------------
-* That Godot parses or runs the file. It has never been executed by Godot.
+* That Godot parses or runs the file, **for any file other than the ones
+  `tests/test_godot_engine.py` covers**. Since B-01 the binary is available in this
+  environment and the ported scripts are parsed by the real engine (`--check-only`) and a
+  probe script is executed; this translator is a fast, mutation-friendly check, not a
+  substitute for that.
 * That this is a complete GDScript implementation. It handles exactly the syntax used in
   the files it is pointed at, and **raises** on anything else, so an unhandled construct
   fails loudly instead of being silently skipped.
@@ -32,6 +36,11 @@ What that does NOT prove
 """
 
 from __future__ import annotations
+
+import hashlib
+import json
+
+import json
 
 import re
 from pathlib import Path
@@ -58,6 +67,10 @@ _IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 #: without a Godot editor. Nothing else from Godot is stubbed, deliberately: an
 #: unimplemented call must raise `NameError` rather than quietly return `None`.
 _ERRORS: list[str] = []
+
+#: Names declared `float` in the file being translated. `_has_float_operand` uses this to
+#: tell `1.0 / fps` (real division) from `1000 / 3` (truncating division).
+_FLOAT_NAMES: set[str] = set()
 
 class _Vec2iMeta(type):
     """`Vector2i(1, 2)` is a constructor, so the class is callable directly."""
@@ -200,10 +213,40 @@ class _GdStringBase(str):
     def is_empty(self) -> bool:
         return not self
 
+    def sha256_text(self) -> "_GdStringBase":
+        """`String.sha256_text()` from the engine: the hex SHA-256 of the UTF-8 bytes."""
+        return _GdStringBase(hashlib.sha256(str(self).encode("utf-8")).hexdigest())
+
     def __mod__(self, args: object) -> "_GdStringBase":
         """GDScript's format operator: `"%d,%d" % [a, b]` or `"%d" % a`."""
         values = list(args) if isinstance(args, (list, tuple)) else [args]
         return _GdStringBase(str(self) % tuple(values))
+
+
+class _GdJSON:
+    """The slice of Godot's `JSON` singleton the ports use.
+
+    `JSON.stringify(value, indent, sort_keys)` is a *real* engine API, and with
+    `indent=""` and `sort_keys=True` it emits exactly what Python writes with
+    `json.dumps(value, sort_keys=True, separators=(",", ":"))` - no spaces, keys sorted.
+    That was verified on Godot 4.8 before `sim.gd` was written, and it is what makes
+    `trace_hash` a usable oracle: the two languages agree on the payload byte for byte,
+    so comparing digests compares the state.
+
+    Booleans matter here. Python's `json.dumps` writes `true`/`false`; if the translation
+    let a `bool` through as `True`/`False` the payload would differ on every snapshot that
+    contains one, and the hash comparison would fail for a reason that has nothing to do
+    with the port.
+    """
+
+    @staticmethod
+    def stringify(value: object, indent: str = "", sort_keys: bool = True) -> "_GdStringBase":
+        # Returns a `String`, not a bare `str`: the engine's returns a String, and a port
+        # that chains `.sha256_text()` onto it must work here too.
+        return _GdStringBase(
+            json.dumps(value, indent=indent or None, sort_keys=sort_keys,
+                       separators=(",", ":"))
+        )
 
 
 def _length_gd(s: str) -> int:
@@ -249,6 +292,7 @@ GODOT_RUNTIME: dict[str, object] = {
     "absi": abs,
     "clampi": lambda value, low, high: max(low, min(high, value)),
     "signi": lambda value: (value > 0) - (value < 0),
+    "JSON": _GdJSON,
 }
 
 
@@ -383,6 +427,25 @@ def _wrap_array_literal(match: re.Match[str]) -> str:
     return f"_GdArray([{match.group(1)}])"
 
 
+def _has_float_operand(chunk: str) -> bool:
+    """True when the expression visibly works on floats.
+
+    Two shapes, both of which appear in the ports:
+
+    * a float literal — `1.0 / fps`, `1.0 / 60.0`;
+    * a bare identifier that a `const ...: float` or `var ...: float` declared.
+
+    The second cannot be decided from the text alone, so `translate` records those names
+    in `_FLOAT_NAMES` while scanning declarations. A false negative floors a division
+    (`1.0 / 8.0` becoming `0`) and an animation clock spins forever, which is exactly the
+    bug this replaces; a false positive only skips the integer rewrite on an expression
+    that had no `/` in it anyway.
+    """
+    if re.search(r"\b\d+\.\d*\b|\b\d*\.\d+\b", chunk):
+        return True
+    return any(re.search(rf"\b{re.escape(name)}\b", chunk) for name in _FLOAT_NAMES)
+
+
 def _rewrite_code(
     chunk: str, members: set[str], local: set[str], static_class: str = ""
 ) -> str:
@@ -406,11 +469,18 @@ def _rewrite_code(
     # GDScript `/` on two ints truncates; Python's does not. The ports are integer-only,
     # so a plain `/` must become `//` to preserve the ported semantics — unless a float is
     # in the expression, where GDScript does a real division and `//` would floor.
+    #
+    # Detecting "a float is in the expression" cannot be done by looking for `float(`:
+    # `1.0 / fps` has no call and still must not floor. A float literal, or a bare name
+    # whose value is float (`fps`, from `const WALK_FPS: float`), makes the operator
+    # a real division. `//` and `/` are left untouched when neither is present.
     chunk = re.sub(r"\bfloat\(", "_gd_float(", chunk)
-    if "_gd_float(" in chunk:
+    if "_gd_float(" in chunk or _has_float_operand(chunk):
         chunk = chunk.replace("/", "/")
     else:
+        chunk = chunk.replace("//", "\x00")  # an explicit `//` is already floor division
         chunk = chunk.replace("/", "//")
+        chunk = chunk.replace("\x00", "//")
 
     def _qualify(match: re.Match[str]) -> str:
         name = match.group(0)
@@ -721,8 +791,24 @@ def _class_scope_expr(text: str) -> str:
     translated module exposes at module level (see `_finalise`). So nothing is
     qualified here: `var s: AiState = AiState.IDLE` must stay `AiState.IDLE`, not
     `self.AiState.IDLE`, which is what qualifying it would produce.
+
+    One extra rule: a value that *is* a whole array literal must still become a
+    `_GdArray`. Inside a function body `_rewrite_code` wraps `[a, b]` and `[]`, but a
+    bare `const A = ["a", "b"]` reaches class scope untouched, and the translation would
+    bind a plain Python `list` — so `A.has("a")` fails with `AttributeError` on the
+    parity run while the engine is perfectly happy. Same bug class as the `enemy.gd`
+    variable/method collision (B-01): a construct that is correct in GDScript and wrong
+    only after translation.
     """
-    return _expr(text, set(), set())
+    out = _expr(text, set(), set())
+    stripped = out.strip()
+    if stripped.startswith("[") and stripped.endswith("]") and not stripped.startswith("_GdArray("):
+        # Only a top-level literal, not an index: `rows[0]` must stay a subscript.
+        if _split_top_level(stripped[1:-1], ",") and not re.match(r"^\[\s*\]$", stripped):
+            return f"_GdArray({out})"
+        if re.match(r"^\[\s*\]$", stripped):
+            return "_GdArray()"
+    return out
 
 
 def translate(source: str) -> str:
@@ -736,6 +822,26 @@ def translate(source: str) -> str:
     static_methods: set[str] = set()
     enum_names: set[str] = set()
 
+    # Pass 0a: names declared `float`, so `1.0 / fps` is not floored to `0`. Cleared per
+    # file: translations are independent, and a stale name from the previous file would
+    # weaken the integer-division rewrite for this one.
+    _FLOAT_NAMES.clear()
+    for line in lines:
+        m = re.match(rf"^(?:var|const)\s+({_IDENT})\s*:\s*float\b", line.strip())
+        if m:
+            _FLOAT_NAMES.add(m.group(1))
+
+    # Pass 0: the file's own enums, before anything can refer to them. An initialiser is
+    # allowed to write `= AiState.IDLE` (this file's enum) or `= Vec2i.isqrt_i(x)` (a
+    # sibling class); both match the same `Name.` shape, and only the first is a member.
+    file_enums = {
+        m.group(1)
+        for m in (
+            re.match(rf"^enum\s+({_IDENT})\b", line.strip()) for line in lines
+        )
+        if m
+    }
+
     # First pass: declarations, so expressions can qualify members they read. `strip()`
     # matters: a doc comment above `class_name` leaves the line indented in this list.
     for line in lines:
@@ -745,9 +851,12 @@ def translate(source: str) -> str:
         m = re.match(rf"^(?:var|const)\s+({_IDENT})", line.strip())
         if m:
             member_names.add(m.group(1))
-            # `var state: AiState = AiState.IDLE` names an enum in its initialiser.
+            # `var state: AiState = AiState.IDLE` names this file's enum in its
+            # initialiser. A *sibling class* is a different matter: `= Vec2i.isqrt_i(x)`
+            # mentions a global class name, and qualifying it as `self.Vec2i` would make
+            # the call fail; `file_enums` is what separates the two.
             m2 = re.search(rf"=\s*({_IDENT})\.", line.strip())
-            if m2:
+            if m2 and m2.group(1) in file_enums:
                 member_names.add(m2.group(1))
         m = re.match(rf"^enum\s+({_IDENT})", line.strip())
         if m:
@@ -839,7 +948,16 @@ def translate(source: str) -> str:
                             )
                         )
                     else:
+                        # A default argument is evaluated once, in class scope, where the
+                        # function-body rewrites have not run: `p_actions: Array = []`
+                        # would bind a Python `list` and every `.has()` on it would raise
+                        # `AttributeError`. `_class_scope_expr` handles the whole-literal
+                        # case; annotate the parameter type when it needs more.
                         default = _class_scope_expr(raw_default)
+                        if part.split(":", 1)[1].split("=")[0].strip() in (
+                            "Array", "Array[String]", "Dictionary"
+                        ) and default in ("[]", "{}"):
+                            default = "_GdArray()" if default == "[]" else "_GdDictionary()"
                 py_params.append(pname + (f"={default}" if default is not None else ""))
             if name == "_init":
                 name = "__init__"
@@ -1025,6 +1143,7 @@ def load(path: str | Path, depends: list[str] | None = None) -> dict[str, object
     """
     text = Path(path).read_text(encoding="utf-8")
     namespace = _namespace()
+    loaded: dict[str, tuple[dict[str, object], dict[str, object]]] = {}
     for dep in depends or []:
         dep_ns = load(dep)
         dep_name = _declared_class_name(Path(dep).read_text(encoding="utf-8"))
@@ -1032,7 +1151,25 @@ def load(path: str | Path, depends: list[str] | None = None) -> dict[str, object
         # A dependency's static functions reach their own class through its registry
         # entry; `setdefault` keeps the one `_finalise` already filled for it.
         namespace["_CLASS_NS"].setdefault(dep_name, dep_ns["_CLASS_NS"].get(dep_name, {}))
+        loaded[dep_name] = (dep_ns, dep_ns["_CLASS_NS"])
+
+    # A dependency's *methods* run with the dependency's globals, which were fixed when it
+    # was translated - long before this file's other dependencies existed. So
+    # `PlayerActor.desired_delta` calling `Vec2i.isqrt_i` only works if `Vec2i` is in
+    # `PlayerActor`'s own globals. Godot has no such problem (every `class_name` is
+    # reachable from every script through the global class cache), so the translation has
+    # to reproduce that reachability here: every class loaded for this file becomes a
+    # global of every other class loaded for it.
+    for name, (ns, registry) in loaded.items():
+        for other_name, (other_ns, other_registry) in loaded.items():
+            if name == other_name:
+                continue
+            ns.setdefault(other_name, other_ns[other_name])
+            registry.setdefault(other_name, other_registry.get(other_name, other_ns[other_name]))
     exec(compile(translate(text), str(path), "exec"), namespace)  # noqa: S102
     name = _declared_class_name(text)
+    # The file being loaded must be able to name its dependencies too.
+    for dep_name, (dep_ns, _) in loaded.items():
+        namespace.setdefault(dep_name, dep_ns[dep_name])
     _finalise(namespace, name)
     return namespace

@@ -330,3 +330,21 @@ static func _clamp(value: int, limit: int) -> int:
 	if value < -limit:
 		return -limit
 	return value
+
+
+## This enemy as a hittable body.
+##
+## The Python `Enemy` owns a `Combatant`; the port keeps the same fields flat on the enemy
+## (`body_pos`, `body_radius`, `body_id`, `vitals`) because a nested object would have to be
+## kept in sync on every position write, and the AI writes `body_pos` in three places. This
+## accessor is the bridge, built fresh so the position is always the current one - exactly
+## what `_player_combatant` does for the player, and for the same reason.
+func as_combatant() -> Combatant:
+	return Combatant.new(profile_name(), vitals, body_pos, body_radius, body_id)
+
+
+## The profile id, which is what Python's `Enemy.body.name` holds.
+func profile_name() -> String:
+	if enemy_profile == null:
+		return ""
+	return enemy_profile.id

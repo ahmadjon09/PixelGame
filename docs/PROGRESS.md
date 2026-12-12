@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **711 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **749 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -68,6 +68,7 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-06 | `World` porti: tile geometriyasi | ✅ logic (B-01) | 23 test, 10 000 tile; **umumiy `solids` xatosi** | `docs/verification/P1-06.md` |
 | P1-07 | `has_line_of_sight`; `sight` to‘liq | ✅ logic (B-01) | 63 test; chegarasiz yurish **osilib qoladi** | `docs/verification/P1-07.md` |
 | P1-08 | `enemy` (6 holat, telegraph, patrul) | ✅ logic (B-01) | 31 test; 12 mutant | `docs/verification/P1-08.md` |
+| P1-09 | `sim` yadrosi: harakat, kolliziya, dash/sprint, jang, o'lim/jasad | ✅ **gate o'tdi** | **29 parity + 9 engine testi**; 10/12 mutant (2 ekvivalent); **engine hash = Python hash**; 3 yashirin xato topildi | `docs/verification/P1-09.md` |
 
 **Har bir qator:** `python -m pytest` → **711 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
