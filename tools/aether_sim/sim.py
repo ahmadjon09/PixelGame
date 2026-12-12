@@ -17,9 +17,9 @@ from .animation import AnimState
 from .combat import Combatant, MeleeAttack, resolve_melee
 from .enemy import Enemy
 from .intent import Intent
-from .player import TICK_RATE, Player
+from .player import DASH_I_FRAMES_TICKS, TICK_RATE, Player
 from .vec import MILLI, Vec2
-from .vitals import Vitals
+from .vitals import DASH_COST, Vitals
 from .world import TILE_MILLI, World
 
 #: Default world used by scenarios: a room with two pillars and a wall.
@@ -87,6 +87,9 @@ class Sim:
     def step(self, intent: Intent) -> list[str]:
         """Advance exactly one fixed tick and return the events of that tick."""
         self.events = []
+        if "dash" in intent.actions:
+            self._try_dash(intent)
+
         delta = self.player.desired_delta(intent)
         resolved = self._resolve_move(delta)
         self.player.apply(intent, resolved)
@@ -96,6 +99,7 @@ class Sim:
         if intent.has_interact:
             self.events.append("interacted")
 
+        self.player.tick_dash()
         self._advance_combat()
 
         self.anim.update(1.0 / float(TICK_RATE), self.player.moving, self.player.facing)
@@ -107,6 +111,34 @@ class Sim:
     def _player_combatant(self) -> Combatant:
         """The player as a hittable body, built fresh so position is always current."""
         return Combatant(name="player", vitals=self.vitals, pos=self.player.pos, body_id=0)
+
+    def _try_dash(self, intent: Intent) -> None:
+        """Start a dash if it is affordable and legal, otherwise say why.
+
+        Three separate refusals because they need three different UI reactions:
+        on cooldown (wait), out of stamina (rest) and already dashing (ignore).
+        Dash is the only stamina consumer today, so the stamina bar finally has a
+        gameplay reason to exist.
+        """
+        if self.player.is_dashing:
+            self.events.append("dash_refused_already_dashing")
+            return
+        if not self.player.can_dash():
+            self.events.append("dash_refused_cooldown")
+            return
+        if not self.vitals.spend_stamina(DASH_COST):
+            self.events.append("dash_refused_stamina")
+            return
+        if not self.player.begin_dash(intent):
+            # can_dash() was true a moment ago; treat a False here as a bug, not a
+            # silent refund, because the stamina has already been taken.
+            raise RuntimeError("begin_dash refused after can_dash() approved it")
+        # Dash i-frames are a dodge window: they overwrite a shorter remaining window
+        # but never a longer one, so dashing cannot cancel damage already survived.
+        self.vitals.invulnerable_ticks = max(
+            self.vitals.invulnerable_ticks, DASH_I_FRAMES_TICKS
+        )
+        self.events.append("dashed")
 
     def _begin_swing(self) -> None:
         """Start a melee swing, or report why it did not start.
