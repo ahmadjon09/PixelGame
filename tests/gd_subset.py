@@ -59,7 +59,58 @@ _IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 #: unimplemented call must raise `NameError` rather than quietly return `None`.
 _ERRORS: list[str] = []
 
+class _Vector2i:
+    """`Vector2i` from the engine: two ints, `.x` and `.y`.
+
+    The port uses it for direction vectors because it is the type the engine's node API
+    speaks. Nothing in the ports calls vector arithmetic on it, so this only needs to
+    carry the two components.
+    """
+
+    __slots__ = ("x", "y")
+
+    def __init__(self, x: int = 0, y: int = 0) -> None:
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Vector2i) and (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+
+    def __repr__(self) -> str:
+        return f"Vector2i({self.x}, {self.y})"
+
+
+class _GdArray(list):
+    """A GDScript `Array`: a list with the engine's method names.
+
+    `has`, `size`, `append`, `is_empty` are what the ports call. Python's `in`, `len` and
+    `append` are *not* silently substituted: the port must be written in GDScript, so the
+    translator provides the GDScript spelling and nothing else.
+    """
+
+    def has(self, value: object) -> bool:
+        return value in self
+
+    def size(self) -> int:
+        return len(self)
+
+    def is_empty(self) -> bool:
+        return not self
+
+    def append(self, value: object) -> None:
+        self.append_value(value)
+
+    def append_value(self, value: object) -> None:
+        list.append(self, value)
+
+
 GODOT_RUNTIME: dict[str, object] = {
+    "Vector2i": _Vector2i,
+    "Array": _GdArray,
+    "_GdArray": _GdArray,
     "push_error": lambda message: _ERRORS.append(str(message)),
     "push_warning": lambda message: _ERRORS.append(str(message)),
     "maxi": max,
@@ -196,11 +247,16 @@ def _segments(text: str) -> list[tuple[bool, str]]:
 # -- expression rewriting ----------------------------------------------------
 
 
-def _rewrite_code(chunk: str, members: set[str], local: set[str]) -> str:
+def _rewrite_code(
+    chunk: str, members: set[str], local: set[str], static_class: str = ""
+) -> str:
     """Apply every syntax rewrite to a chunk that contains no string literal."""
     chunk = re.sub(r"\btrue\b", "True", chunk)
     chunk = re.sub(r"\bfalse\b", "False", chunk)
     chunk = re.sub(r"\bnull\b", "None", chunk)
+    # `[]` is a GDScript Array, which has `has`/`size`/`append`. `{}` stays a dict,
+    # because GDScript dictionaries have their own methods the ports do not call.
+    chunk = chunk.replace("[]", "_GdArray()")
     chunk = re.sub(r"\bmaxi\(", "max(", chunk)
     chunk = re.sub(r"\bmini\(", "min(", chunk)
     # GDScript `/` on two ints truncates; Python's does not. The ports are integer-only,
@@ -217,18 +273,23 @@ def _rewrite_code(chunk: str, members: set[str], local: set[str]) -> str:
         end = match.end()
         if end < len(chunk) and chunk[end] == "." and chunk[end + 1:end + 2] == "=":
             return name  # keyword-style argument, not a member read
+        if static_class:
+            # A `static func` has no `self`, but its class constants are still reachable.
+            return f"{static_class}.{name}"
         return f"self.{name}"
 
     return re.sub(_IDENT, _qualify, chunk)
 
 
-def _expr(text: str, member_names: set[str], local_names: set[str]) -> str:
+def _expr(
+    text: str, member_names: set[str], local_names: set[str], static_class: str = ""
+) -> str:
     """Translate an expression into Python, qualifying members it reads unqualified."""
     text = text.strip()
     if not text:
         return text
     out = "".join(
-        chunk if is_lit else _rewrite_code(chunk, member_names, local_names)
+        chunk if is_lit else _rewrite_code(chunk, member_names, local_names, static_class)
         for is_lit, chunk in _segments(text)
     )
     # `self.self` cannot be produced by the rules above, but a double qualification
@@ -237,9 +298,11 @@ def _expr(text: str, member_names: set[str], local_names: set[str]) -> str:
     return out
 
 
-def _expr_implicit(text: str, member_names: set[str], local_names: set[str]) -> str:
+def _expr_implicit(
+    text: str, member_names: set[str], local_names: set[str], static_class: str = ""
+) -> str:
     """Like `_expr`, but a statement whose leading bare call is a method call on `self`."""
-    out = _expr(text, member_names, local_names)
+    out = _expr(text, member_names, local_names, static_class)
     head = re.match(rf"^({_IDENT})\s*\(", out)
     if head and head.group(1) in member_names and head.group(1) not in local_names:
         out = "self." + out
@@ -249,41 +312,218 @@ def _expr_implicit(text: str, member_names: set[str], local_names: set[str]) -> 
 # -- statement translation ---------------------------------------------------
 
 
-def _translate_statement(
-    stmt: str, members: set[str], local: set[str], in_static: bool = False
-) -> str:
-    """Translate one indented statement line.
+def _translate_block(
+    statements: list[str],
+    members: set[str],
+    local: set[str],
+    in_static: bool,
+    out: list[str],
+    base_indent: int,
+) -> None:
+    """Translate one indented block (a function body or the body of an `if`/`for`)."""
+    i = 0
+    while i < len(statements):
+        line = statements[i]
+        if not line.strip():
+            i += 1
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stmt = line.strip()
+        pad = " " * (indent - base_indent)
 
-    `in_static` matters: inside a `static func` there is no `self`, so a bare call to
-    another static method must stay bare. Python would otherwise resolve a module-level
-    helper of the same name, which computes the same thing by coincidence and would hide
-    a divergence.
+        if stmt.startswith("for ") and stmt.endswith(":"):
+            m = re.match(rf"^for\s+({_IDENT})\s+in\s+(.*):$", stmt)
+            if not m:
+                raise GsSubsetError(f"unhandled `for` form: {stmt!r}")
+            name, iterable = m.group(1), m.group(2)
+            out.append(
+                f"{pad}for {name} in "
+                f"{_expr(iterable, members, local, static_class_of(in_static))}:"
+            )
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `for` body")
+            _translate_block(body, members, local | {name}, in_static, out, _lead(body))
+            continue
+
+        if stmt.startswith("if ") and stmt.endswith(":"):
+            out.append(
+                f"{pad}if {_expr(stmt[3:-1], members, local)}:"
+            )
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `if` body")
+            _translate_block(body, members, local, in_static, out, _lead(body))
+            continue
+
+        if stmt.startswith("elif ") and stmt.endswith(":"):
+            out.append(f"{pad}elif {_expr(stmt[5:-1], members, local)}:")
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `elif` body")
+            _translate_block(body, members, local, in_static, out, _lead(body))
+            continue
+
+        if stmt == "else:":
+            out.append(f"{pad}else:")
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `else` body")
+            _translate_block(body, members, local, in_static, out, _lead(body))
+            continue
+
+        if stmt.startswith("while ") and stmt.endswith(":"):
+            out.append(f"{pad}while {_expr(stmt[6:-1], members, local)}:")
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `while` body")
+            _translate_block(body, members, local, in_static, out, _lead(body))
+            continue
+
+        for keyword in ("elif", "else", "for", "while", "if"):
+            if stmt.startswith(keyword) and (
+                len(stmt) == len(keyword) or stmt[len(keyword)] in " ("
+            ):
+                raise GsSubsetError(f"dangling `{keyword}` with no body: {stmt!r}")
+
+        out.append(pad + _translate_statement(stmt, members, local, in_static))
+        i += 1
+
+
+def static_class_of(in_static: object) -> str:
+    """The class name when translating a static body, else ''."""
+    return in_static if isinstance(in_static, str) else ""
+
+
+def _lead(block: list[str]) -> int:
+    """Indentation of the first non-blank line in a block."""
+    for line in block:
+        if line.strip():
+            return len(line) - len(line.lstrip(" "))
+    return 0
+
+
+def _collect_block(
+    statements: list[str], start: int, parent_indent: int
+) -> tuple[int, list[str]]:
+    """Collect the source lines more indented than `parent_indent` from `start`."""
+    block: list[str] = []
+    i = start
+    while i < len(statements):
+        line = statements[i]
+        if not line.strip():
+            i += 1
+            continue
+        if len(line) - len(line.lstrip(" ")) <= parent_indent:
+            break
+        block.append(line)
+        i += 1
+    return i, block
+
+
+def _translate_block(
+    statements: list[str],
+    members: set[str],
+    local: set[str],
+    in_static: bool,
+    out: list[str],
+    prefix: str,
+) -> None:
+    """Translate one indented block, emitting its lines at `prefix`.
+
+    `prefix` is the Python indentation for this block's statements. Nested blocks get
+    `prefix` plus the source's own relative indentation, so a port that nests three deep
+    keeps its shape instead of collapsing onto one level.
     """
+    base = _lead(statements)
+    i = 0
+    while i < len(statements):
+        line = statements[i]
+        if not line.strip():
+            i += 1
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stmt = line.strip()
+        pad = prefix + " " * (indent - base)
+
+        if stmt.startswith("for ") and stmt.endswith(":"):
+            m = re.match(rf"^for\s+({_IDENT})\s+in\s+(.*):$", stmt)
+            if not m:
+                raise GsSubsetError(f"unhandled `for` form: {stmt!r}")
+            name, iterable = m.group(1), m.group(2)
+            out.append(
+                f"{pad}for {name} in "
+                f"{_expr(iterable, members, local, static_class_of(in_static))}:"
+            )
+            i, body = _collect_block(statements, i + 1, indent)
+            if not body:
+                raise GsSubsetError("empty `for` body")
+            _translate_block(body, members, local | {name}, in_static, out, pad + " ")
+            continue
+
+        for keyword, opener, cond_start in (
+            ("if ", "if", 3),
+            ("elif ", "elif", 5),
+            ("while ", "while", 6),
+        ):
+            if stmt.startswith(keyword) and stmt.endswith(":"):
+                out.append(
+                    f"{pad}{opener} "
+                    f"{_expr(stmt[cond_start:-1], members, local, static_class_of(in_static))}:"
+                )
+                i, body = _collect_block(statements, i + 1, indent)
+                if not body:
+                    raise GsSubsetError(f"empty `{opener}` body")
+                _translate_block(body, members, local, in_static, out, pad + " ")
+                break
+        else:
+            if stmt == "else:":
+                out.append(f"{pad}else:")
+                i, body = _collect_block(statements, i + 1, indent)
+                if not body:
+                    raise GsSubsetError("empty `else` body")
+                _translate_block(body, members, local, in_static, out, pad + " ")
+                continue
+
+            out.append(pad + _translate_statement(stmt, members, local, in_static))
+            i += 1
+
+
+def _translate_statement(
+    stmt: str, members: set[str], local: set[str], in_static: object = False
+) -> str:
+    """Translate one leaf statement (no block structure of its own).
+
+    `in_static` is `False`, or the class name when translating a `static func` body.
+    """
+    static_class = ""
     if in_static:
-        members = {n for n in members if n.isupper()}
+        # A static method cannot see `self`, so constants resolve through the class.
+        # `in_static` is either False or the class name.
+        static_class = in_static if isinstance(in_static, str) else ""
 
     m = re.match(rf"^var\s+({_IDENT})(?:\s*:\s*[^=]+)?\s*=\s*(.*)$", stmt)
     if m:
         name, value = m.group(1), m.group(2)
         local.add(name)  # later lines in this function must see it as local
-        return f"{name} = {_expr(value, members, local | {name})}"
+        return f"{name} = {_expr(value, members, local | {name}, static_class)}"
 
     m = re.match(rf"^({_IDENT})\s*:=\s*(.*)$", stmt)
     if m:
         name, value = m.group(1), m.group(2)
         local.add(name)
-        return f"{name} = {_expr(value, members, local)}"
+        return f"{name} = {_expr(value, members, local, static_class)}"
 
     m = re.match(rf"^({_IDENT})\s*(=|\+=|-=|\*=|/=)\s*(.*)$", stmt)
     if m:
         name, op, value = m.group(1), m.group(2), m.group(3)
         if op == "/=":
             raise GsSubsetError("`/=` would need truncation rewriting; write `//=` instead")
-        right = _expr(value, members, local)
+        right = _expr(value, members, local, static_class)
         if op != "=" or name in members:
             # In GDScript an unqualified write to a name that is already a member writes
             # the member; only a genuinely new name creates a local.
-            left = _expr(name, members, local)
+            left = _expr(name, members, local, static_class)
         else:
             local.add(name)
             left = name
@@ -291,8 +531,8 @@ def _translate_statement(
 
     if stmt.startswith("assert(") and stmt.endswith(")"):
         parts = _split_top_level(stmt[len("assert("):-1])
-        cond = _expr(parts[0], members, local)
-        msg = _expr(parts[1], members, local) if len(parts) > 1 else None
+        cond = _expr(parts[0], members, local, static_class)
+        msg = _expr(parts[1], members, local, static_class) if len(parts) > 1 else None
         return f"assert {cond}" + (f", {msg}" if msg else "")
 
     if stmt.startswith("return"):
@@ -301,20 +541,12 @@ def _translate_statement(
             return "return"
         if rest.startswith("{") and rest.endswith("}"):
             return "return {" + ", ".join(
-                f"{k.strip()}: {_expr(v, members, local)}"
+                f"{k.strip()}: {_expr(v, members, local, static_class)}"
                 for k, v in (p.split(":", 1) for p in _split_top_level(rest[1:-1]))
             ) + "}"
-        return f"return {_expr_implicit(rest, members, local)}"
+        return f"return {_expr_implicit(rest, members, local, static_class)}"
 
-    for prefix in ("if ", "elif "):
-        if stmt.startswith(prefix) and stmt.endswith(":"):
-            return f"{prefix.strip()} {_expr(stmt[len(prefix):-1], members, local)}:"
-    if stmt == "else:":
-        return "else:"
-    if stmt.startswith("for ") and stmt.endswith(":"):
-        raise GsSubsetError("for loops are not implemented in this subset")
-
-    return _expr_implicit(stmt, members, local)
+    return _expr_implicit(stmt, members, local, static_class)
 
 
 # -- class translation -------------------------------------------------------
@@ -346,6 +578,9 @@ def translate(source: str) -> str:
         m = re.match(rf"^(?:var|const)\s+({_IDENT})", line)
         if m:
             member_names.add(m.group(1))
+        m = re.match(rf"^enum\s+({_IDENT})", line)
+        if m:
+            member_names.add(m.group(1))
         m = re.match(rf"^(static\s+)?func\s+({_IDENT})\(", line)
         if m and m.group(2) != "_init":
             member_names.add(m.group(2))
@@ -356,6 +591,7 @@ def translate(source: str) -> str:
         raise GsSubsetError("no `class_name` line: cannot name the translated class")
 
     body: list[str] = []
+    pending_vars: list[tuple[str, str]] = []
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -369,13 +605,39 @@ def translate(source: str) -> str:
             i += 1
             continue
 
+        # `enum Name { A, B }` — one line, flat, no explicit values in these ports.
+        m = re.match(rf"^enum\s+({_IDENT})\s*\{{(.*)\}}\s*$", stripped)
+        if m and indent == 0:
+            names = [n.strip() for n in _split_top_level(m.group(2))]
+            body.append(
+                f"    {m.group(1)} = " + "{" + ", ".join(
+                    f"{n!r}: {i}" for i, n in enumerate(names)
+                ) + "}"
+            )
+            i += 1
+            continue
+
         m = re.match(
             rf"^(?:static\s+)?(var|const)\s+({_IDENT})(?:\s*:\s*[^=]+)?\s*(?:=\s*(.*))?$",
             stripped,
         )
         if m and indent == 0:
             value = m.group(3) if m.group(3) is not None else "None"
-            body.append(f"    {m.group(2)} = {_expr(value, member_names, set())}")
+            if m.group(1) == "const" and m.group(3) is not None:
+                # A const may be written in terms of an earlier const; GDScript resolves
+                # both in class scope, so the value is evaluated after the class exists.
+                pending_vars.append((m.group(2), _expr(value, set(), set())))
+                i += 1
+                continue
+            if m.group(1) == "var" and m.group(3) is not None:
+                # GDScript evaluates this in class scope, where earlier constants are
+                # visible; Python's class scope cannot see them. It is re-applied after
+                # the class exists, in `_finalise`, which reproduces GDScript's own order.
+                pending_vars.append((m.group(2), _expr(value, set(), set())))
+            elif m.group(1) == "var":
+                body.append(f"    {m.group(2)} = None")
+            else:
+                body.append(f"    {m.group(2)} = {_expr(value, set(), set())}")
             i += 1
             continue
 
@@ -409,43 +671,75 @@ def translate(source: str) -> str:
                     body.append(
                         f"        {sm} = _CLASS_NS[{class_name!r}][{sm!r}].__func__"
                     )
-            i += 1
-            count = 0
-            while i < len(lines):
-                nxt = lines[i]
-                if not nxt.strip():
-                    i += 1
-                    continue
-                if len(nxt) - len(nxt.lstrip(" ")) <= indent:
-                    break
-                nxt_indent = len(nxt) - len(nxt.lstrip(" "))
-                body.append(
-                    "    " + " " * nxt_indent
-                    + _translate_statement(nxt.strip(), member_names, local, is_static)
-                )
-                count += 1
-                i += 1
-            if count == 0:
+            i, block = _collect_block(lines, i + 1, indent)
+            if not block:
                 body.append("        pass")
+            else:
+                _translate_block(
+                    block, member_names, local,
+                    class_name if is_static else False, body, "        ",
+                )
             continue
 
         raise GsSubsetError(f"unhandled GDScript construct: {stripped!r}")
 
     if not body:
         body.append("    pass")
+    #: Class-level initialisers, deferred out of the class body. See `_finalise`.
+    if pending_vars:
+        body.append(f"    _PENDING_VARS = {pending_vars!r}")
     return f"class {class_name}:\n" + "\n".join(body) + "\n"
 
 
 def _finalise(namespace: dict[str, object], name: str) -> type:
     """Attach the Godot-isms a translated class needs, and return the class."""
+    cls = namespace[name]
     # `Vec2i.new(...)` is Godot's constructor. Provide it on the class object.
-    setattr(namespace[name], "new", staticmethod(namespace[name]))
-    return namespace[name]  # type: ignore[return-value]
+    setattr(cls, "new", staticmethod(cls))
+    # Class-level `var` initialisers, evaluated now that the class exists. `eval` sees
+    # the class namespace's *names* through the module globals, so `MELEE_DAMAGE` and
+    # other constants resolve exactly as GDScript resolves them in class scope.
+    # An enum translates to a dict; GDScript code writes `Phase.WINDUP`, so expose the
+    # members as attributes on a namespace that also behaves like the original mapping.
+    from types import SimpleNamespace
+
+    for member in dir(cls):
+        value = getattr(cls, member)
+        if isinstance(value, dict) and value and all(
+            isinstance(k, str) and k.isidentifier() for k in value
+        ):
+            setattr(cls, member, SimpleNamespace(**value))
+
+    pending = getattr(cls, "_PENDING_VARS", [])
+    # Evaluate in declaration order, so a const written in terms of an earlier const sees
+    # the value GDScript would see. Each one is bound into the evaluation namespace as it
+    # is computed; without that, `MELEE_RANGE_MILLI = 20 * THOUSANDTHS` would raise.
+    scope = dict(namespace)
+    # Enums are class attributes, not namespace entries, but GDScript lets an initialiser
+    # write `Phase.WINDUP`; expose them while evaluating.
+    for member in dir(cls):
+        if not member.startswith("__"):
+            scope.setdefault(member, getattr(cls, member))
+    for member, value_source in pending:
+        value = eval(value_source, scope, {})  # noqa: S307 - own translation output
+        setattr(cls, member, value)
+        scope[member] = value
+    if pending:
+        delattr(cls, "_PENDING_VARS")
+    return cls  # type: ignore[return-value]
 
 
 def _class_name_in(namespace: dict[str, object]) -> str:
+    """The translated class: the only non-underscore type in the namespace.
+
+    The Godot runtime stubs are excluded by identity, not by naming convention, so a
+    port class called `Vector2i` would not be mistaken for one of them.
+    """
+    stubs = {id(v) for v in GODOT_RUNTIME.values()}
     for key, value in namespace.items():
-        if not key.startswith("_") and isinstance(value, type):
+        if key.startswith("_") or id(value) in stubs:
+            continue
+        if isinstance(value, type):
             return key
     raise GsSubsetError("translated source defined no class")
 
