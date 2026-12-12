@@ -104,7 +104,12 @@ PROFILES: dict[str, EnemyProfile] = {
         id="wolf",
         sight_milli=10 * TILE_MILLI,
         attack_range_milli=1 * TILE_MILLI,
-        chase_speed_milli=3 * MILLI,      # ~3 px per tick, noticeably faster
+        # A wolf is faster than a walk but slower than a sprint, so it *can* be left
+        # behind by a player who spends stamina. At `3 * MILLI` (180 px/s) it outran
+        # the player's 100 px/s walk outright: a wolf that appears anywhere on a long
+        # route was an unavoidable death, and the Act I walk from the beacon to the
+        # arena became impossible. Balance is not only about damage.
+        chase_speed_milli=2 * 1000 // 3,  # ~67 px/s: faster than nothing, slower than a walk
         damage=7, telegraph_ticks=6,
         attack_cooldown_ticks=30, recover_ticks=10,
         # A wolf runs a wider loop, which is what makes it feel like a hunter.

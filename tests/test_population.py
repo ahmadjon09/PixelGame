@@ -132,3 +132,47 @@ def test_a_population_cannot_steal_the_player_body_id() -> None:
     )
     with pytest.raises(PopulationError):
         attach(sim, pop)
+
+
+# -- balance: can a player leave a fight alive? -----------------------------
+
+
+def test_no_creature_outruns_the_player_on_foot() -> None:
+    """A creature faster than the player's walk is an unavoidable death.
+
+    A wolf used to chase at `3 * MILLI` (180 px/s) against a 100 px/s walk. Any wolf
+    on a long route - and there is one on the beacon-to-arena leg - could not be
+    outrun, so the Act I walk became impossible. Balance is not only about damage.
+    """
+    from tools.aether_sim.player import speed_per_tick
+
+    walk = speed_per_tick(100 * 1000)  # the player's base walk, in milli per tick
+    for profile_id, profile in PROFILES.items():
+        assert profile.chase_speed_milli < walk, (
+            f"{profile_id} chases at {profile.chase_speed_milli} vs walk {walk}: "
+            "a player who runs away never gets away"
+        )
+
+
+def test_a_fleeing_player_survives_one_wolf() -> None:
+    """The measurement that exposed the bug, kept as a test."""
+    from tools.aether_sim.enemy import spawn
+    from tools.aether_sim.sim import Sim
+    from tools.aether_sim.vec import Vec2
+    from tools.aether_sim.world import TILE_MILLI
+
+    sim = Sim()
+    sim.place_player_at_tile(3, 5)
+    wolf = spawn("wolf", Vec2(6 * TILE_MILLI + 8000, 5 * TILE_MILLI + 8000), 3)
+    sim.enemies.append(wolf)
+    start_distance = abs(sim.player.pos.x - wolf.body.pos.x)
+
+    for _ in range(120):
+        sim.step(Intent(move_x=-1))
+
+    assert sim.vitals.alive
+    assert sim.vitals.health >= 50, f"fleeing cost {100 - sim.vitals.health} HP"
+    assert abs(sim.player.pos.x - wolf.body.pos.x) > 8_000, (
+        "the wolf stayed within a tile of a running player: it can never be left behind"
+    )
+    assert start_distance > 0
