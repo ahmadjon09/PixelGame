@@ -18,7 +18,7 @@
 | Git | 2.39.5, remote ulangan, push ruxsati bor | ✅ VERIFIED |
 | GitHub auth (`gh`) | `ahmadjon09`, token bilan ishlaydi, repo **admin** ruxsati | ✅ VERIFIED |
 | GitHub repo mavjudligi | `ahmadjon09/PixelGame` **private**, branch `main` | ✅ VERIFIED |
-| Google Drive | Connector enabled, papka strukturasi mavjud, yozish test qilinmagan | ⚠️ PARTIAL |
+| Google Drive | Connector enabled, papka strukturasi mavjud, **yozish tasdiqlandi** | ✅ VERIFIED |
 | Godot engine binary | Sandbox tarmog‘i binary yuklashni bloklaydi | ❌ **BLOCKED** |
 | Godot versiyasi tanlandi | **4.8-stable** (2026-12-10), rasmiy sayt + GitHub API bilan tasdiqlangan | ✅ VERIFIED |
 | Godot’da loyiha ishga tushirish | Godot yo‘q → bajarilmadi | ❌ **BLOCKED** |
@@ -209,7 +209,7 @@ Buning uchun aniq nima kerakligi §9, B-01 da yozilgan.
 | Ichidagi struktura | `00_MASTER_PLAN`, `01_DevLogs`, `02_Assets`, `03_DesignDocs`, `04_Releases` — **5 ta papka allaqachon yaratilgan** |
 | `00_MASTER_PLAN` ichi | 3 ta hujjat (yuqoridagi jadval) — `PROGRESS.md` **hali yo‘q** |
 | O‘qish | ✅ ishlaydi (`download_file`, `list_files`) |
-| **Yozish testi** | ❌ **hali qilinmagan** — birinchi dev log yozilganda tekshiriladi va natija shu yerda yangilanadi |
+| **Yozish testi** | ✅ **o‘tkazildi (2026-12-12):** `upload_file` → `01_DevLogs/DevLog_P0-01_2026-12-12.md` (ID `1Be2d-6BbrAtFC9FIvKwzIVg_9EjwotKo`) va `00_MASTER_PLAN/PROGRESS.md` (ID `1c-J_t76uh-tiE3cpnt7WLSNZArmreRaC`) — ikkalasi `success: true` |
 | Maxfiy ma’lumot | Token/kalit hech qayerga yozilmagan |
 
 ---
@@ -249,7 +249,7 @@ P0-05 (asset pack) va Phase 11 (audio) ishlaridan oldin har bir host alohida sin
 - Audio tinglash va miks balansini quloq bilan tekshirish → `AUDIO_REVIEW_BLOCKED`.
 - Real Windows/Linux/macOS export va smoke test.
 - Asset/audio pack yuklab olish (allowlist → hozircha blok).
-- Drive’ga **yozish** (hali sinalmagan).
+- GitHub **Issue** yaratish (token ruxsati — B-09); PR yaratish hali sinalmagan.
 
 ---
 
@@ -260,9 +260,10 @@ P0-05 (asset pack) va Phase 11 (audio) ishlaridan oldin har bir host alohida sin
 | **B-01** | Godot binary yo‘q, yuklab bo‘lmaydi | Sandbox tarmog‘iga `release-assets.githubusercontent.com` (yoki `downloads.godotengine.org`) ni qo‘shish; **yoki** `Godot_v4.8-stable_linux.x86_64.zip` ni qo‘lda repo tashqarisiga joylash; **yoki** sandbox’ni Godot o‘rnatilgan obrazda qayta ishga tushirish | Ega / platforma |
 | **B-02** | Vizual tekshiruv yo‘q | Virtual display (`xvfb`) + screenshot olish imkoni; yoki Godot’ni egasining Windows mashinasida ochib natija yuborishi | Ega / platforma |
 | **B-03** | Audio tinglash yo‘q | Audio qurilma yoki egasi tomonidan tinglab tasdiqlash | Ega / platforma |
-| **B-04** | Drive’ga yozish sinalmagan | Hech narsa — birinchi dev log bilan test qilinadi; ishlamasa `docs/BLOCKERS.md` ga yoziladi | Agent (o‘zi) |
+| ~~B-04~~ | ~~Drive’ga yozish sinalmagan~~ → **RESOLVED 2026-12-12** | — | Agent (bajarildi) |
 | **B-05** | Repo private, MASTER_PLAN esa "public repo" deydi | Repo’ni public qilish yoki private qoldirish — **faqat egasining qarori** (qaytarib bo‘lmaydigan ommaviy harakat) | **Ega** |
 | **B-06** | Branch protection holati noma’lum (403) | `admin:repo` scope’li token yoki egasining tasdiqlashi; protection bor bo‘lsa — CI talabini qanoatlantirish | Ega |
+| **B-09** | GitHub **Issue** yaratilmaydi: `gh issue create` va REST `POST /issues` → `403 Resource not accessible by integration`. Token scope’i bo‘sh (GitHub App token, `issues: write` yo‘q) | Arena’da GitHub’ni `issues: write` (yoki `repo`) ruxsati bilan qayta ulash; yoki egasi issue’ni o‘zi ochishi | Ega / platforma |
 
 **Muhim:** B-01..B-03 va B-05 **hech qanday kod yozishni to‘xtatmaydi** — loyiha papkasi, `project.godot`, skriptlar,
 `data/`, test-loyihalari engine’siz ham yozilishi va `gdlint` bilan statik tekshirilishi mumkin. Faqat **gate’ni "import ishladi"** deb yopish mumkin emas.
