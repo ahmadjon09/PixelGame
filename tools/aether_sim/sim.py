@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .animation import AnimState
 from .intent import Intent
 from .player import TICK_RATE, Player
 from .vec import MILLI, Vec2
@@ -51,6 +52,7 @@ class Sim:
 
     world: World = WORLD
     player: Player = field(default_factory=Player)
+    anim: AnimState = field(default_factory=AnimState)
     tick: int = 0
     events: list[str] = field(default_factory=list)
 
@@ -85,6 +87,7 @@ class Sim:
         if intent.has_interact:
             self.events.append("interacted")
 
+        self.anim.update(1.0 / float(TICK_RATE), self.player.moving, self.player.facing)
         self.tick += 1
         return list(self.events)
 
@@ -129,6 +132,7 @@ class Sim:
         return {
             "tick": self.tick,
             "player": self.player.to_dict(),
+            "anim": self.anim.to_dict(),
             "events": list(self.events),
         }
 

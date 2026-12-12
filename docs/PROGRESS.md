@@ -14,9 +14,12 @@ Kichik vazifalar (AGENT_QOSHIMCHA_VA_STORY.md §6 mikro-backlog).
 |---|---|---|---|---|
 | **P0-01** | Muhit tekshiruvi (Godot, Git, repo, Drive ruxsatlari) | ✅ | Har band versiya yoki BLOCKED | `docs/ENVIRONMENT.md`, `docs/devlogs/DevLog_P0-01_2026-12-12.md`, commit `0d00504`/`603ae31`, **PR #1** |
 | **P0-02** | Repo sozlash (mavjud ishni saqlash, ignore, README, LICENSE, CONTRIBUTING) | ✅ | `git status` toza + ignore qoidalari | `docs/verification/PR-02.md`, **PR #2**, merge `1d9235e` |
-| **P0-03** | Pinned Godot loyiha: minimal main scene | ⏸ **BLOCKED (B-01)** | editor headless import, exit code 0 | Godot binary yo‘q |
-| **P0-04** | Input va collision layers (faqat konfiguratsiya) | ⬜ | project settings bilan test | — |
-| **P0-05** | Asset: bitta mos top-down CC0 pack + provenance | ⏸ **xavf (B-08)** | litsenziya dalili + import | tarmoq allowlist sinalmagan |
+| **P0-03** | Pinned Godot loyiha: minimal main scene | 🔄 **qisman** | editor headless import, exit code 0 | Sahna + `project.godot` + `main.gd` tayyor (**PR #6**), `gdlint` toza; **import o‘tkazilmadi — B-01** |
+| **P0-04** | Input va collision layers (faqat konfiguratsiya) | ✅ | project settings bilan test | 14 action, 7 layer, `project.godot` generated; 18 test — `docs/verification/P0-04.md`, **PR #6** |
+| **P0-05** | Asset: bitta mos top-down CC0 pack + provenance | ⏸ **BLOCKED (B-08)** | litsenziya dalili + import | kenney.nl, opengameart.org, itch.io — **uchalasi ham 000** (tarmoq) |
+
+**Qo‘shilgan (fallback yo‘li):** deterministik simulyatsiya yadrosi, kontent qatlami, quest runtime,
+headless runner, input/layer config, CI workflow — 72 test, 4 scenariy.
 
 **Phase 0 gate (to‘liq):** repo README/LICENSE/.gitignore bilan ✅ · Drive struktura ✅ · loyiha ochiladi va ishlaydi ⏸ B-01 ·
 Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
