@@ -54,6 +54,53 @@ class EnemyHit:
         }
 
 
+def award_loot_for(
+    enemy: Enemy,
+    items: ItemDatabase,
+    rng: random.Random,
+    awarded: set[int],
+) -> list[Pickup]:
+    """Roll one enemy's table once. Shared by Encounter and Sim.
+
+    Kept as a module function rather than a method so the simulation can reuse it
+    without owning an Encounter - the alternative was two copies of the same roll,
+    which is how the loot bug happened in the first place.
+    """
+    key = id(enemy)
+    if key in awarded:
+        return []
+    awarded.add(key)
+    drops = roll_for(enemy.profile.id, rng, items)
+    for drop in drops:
+        drop.pos = enemy.body.pos
+    return drops
+
+
+def collect_nearby(
+    pickups: list[Pickup],
+    player_pos: Vec2,
+    inventory: Inventory,
+    blocked: list[Pickup],
+) -> tuple[list[Pickup], list[str]]:
+    """Magnet-collect what the player can carry. Returns (remaining, events)."""
+    remaining: list[Pickup] = []
+    events: list[str] = []
+    for pickup in pickups:
+        if not pickup.should_attract(player_pos):
+            remaining.append(pickup)
+            continue
+        try:
+            pickup.collect_into(inventory)
+        except InventoryError:
+            # Never delete loot the player cannot carry.
+            blocked.append(pickup)
+            remaining.append(pickup)
+            events.append("pickup_blocked_full_inventory")
+            continue
+        events.append("picked_up_" + pickup.item_id)
+    return remaining, events
+
+
 @dataclass(slots=True)
 class Encounter:
     """A player body plus the enemies currently fighting it."""
@@ -271,10 +318,7 @@ class Encounter:
                 "loot cannot be awarded without items and rng; "
                 "construct the encounter with both or set award_loot=False"
             )
-        self._loot_awarded.add(key)
-        drops = roll_for(enemy.profile.id, self.rng, self.items)
-        for drop in drops:
-            drop.pos = enemy.body.pos
+        drops = award_loot_for(enemy, self.items, self.rng, self._loot_awarded)
         self.pickups.extend(drops)
         if not drops:
             return ["enemy_dropped_nothing"]
@@ -284,23 +328,10 @@ class Encounter:
         """Magnet-collect anything within reach. Full bag leaves the item on the floor."""
         if self.inventory is None:
             return []
-        collected: list[str] = []
-        remaining: list[Pickup] = []
-        for pickup in self.pickups:
-            if not pickup.should_attract(self.player.pos):
-                remaining.append(pickup)
-                continue
-            try:
-                pickup.collect_into(self.inventory)
-            except InventoryError:
-                # The docs are explicit: never delete loot the player cannot carry.
-                self.blocked_pickups.append(pickup)
-                remaining.append(pickup)
-                collected.append("pickup_blocked_full_inventory")
-                continue
-            collected.append("picked_up_" + pickup.item_id)
-        self.pickups = remaining
-        return collected
+        self.pickups, events = collect_nearby(
+            self.pickups, self.player.pos, self.inventory, self.blocked_pickups
+        )
+        return events
 
     def _resolve_hit(self, enemy: Enemy) -> EnemyHit:
         damage = enemy.profile.damage
