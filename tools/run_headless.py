@@ -262,6 +262,47 @@ def _scenario_sim_combat() -> dict[str, Any]:
     }
 
 
+def _scenario_dash() -> dict[str, Any]:
+    """Dash distance, stamina cost and cooldown in the real simulation (P4-04)."""
+    from tools.aether_sim.intent import Intent
+    from tools.aether_sim.player import DASH_COOLDOWN_TICKS, DASH_TICKS, Player
+    from tools.aether_sim.sim import Sim
+    from tools.aether_sim.vitals import DASH_COST
+    from tools.aether_sim.world import TILE_MILLI
+
+    sim = Sim()
+    sim.place_player_at_tile(2, 9)
+    start_x = sim.player.pos.x
+
+    sim.step(Intent(move_x=1, actions=frozenset({"dash"})))
+    for _ in range(DASH_TICKS):
+        sim.step(Intent())
+    dash_milli = sim.player.pos.x - start_x
+
+    refused = sim.step(Intent(move_x=1, actions=frozenset({"dash"})))
+    for _ in range(DASH_COOLDOWN_TICKS + 1):
+        sim.step(Intent())
+        sim.vitals.stamina = sim.vitals.max_stamina
+    recovered = sim.step(Intent(move_x=1, actions=frozenset({"dash"})))
+
+    walk = Sim()
+    walk.place_player_at_tile(2, 9)
+    walk_start = walk.player.pos.x
+    for _ in range(DASH_TICKS + 1):
+        walk.step(Intent(move_x=1))
+    walk_milli = walk.player.pos.x - walk_start
+
+    return {
+        "dash_tiles": round(dash_milli / TILE_MILLI, 2),
+        "walk_tiles_same_ticks": round(walk_milli / TILE_MILLI, 2),
+        "stamina_spent": sim.vitals.max_stamina - sim.vitals.stamina,
+        "cooldown_refused": "dash_refused_cooldown" in refused,
+        "available_again": "dashed" in recovered,
+        "iframes_after_dash": sim.vitals.invulnerable_ticks,
+        "expected_cost": DASH_COST,
+    }
+
+
 SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "movement": _scenario_movement,
     "collision": _scenario_collision,
@@ -273,6 +314,7 @@ SCENARIOS: dict[str, Callable[[], dict[str, Any]]] = {
     "loot": _scenario_loot,
     "boss_damage": _scenario_boss_damage,
     "sim_combat": _scenario_sim_combat,
+    "dash": _scenario_dash,
 }
 
 #: Scenario expectations. A mismatch is a real failure, not a warning.
@@ -283,6 +325,11 @@ EXPECTATIONS: dict[str, Callable[[dict[str, Any]], bool]] = {
     "reflect": lambda r: (r["clean"], r["wrong_facing"], r["too_late"]) == ("clean", "none", "none"),
     "melee": lambda r: r["hits"] == 1 and r["dummy_health"] == 92,
     "telegraph": lambda r: r["count"] == 1 and r["fired_at_tick"] == [11],
+    "dash": lambda r: (
+        r["dash_tiles"] > r["walk_tiles_same_ticks"] * 2
+        and r["cooldown_refused"] is True
+        and r["available_again"] is True
+    ),
     "sim_combat": lambda r: (
         r["slime_alive"] is False
         and r["melee_winnable"] is True
