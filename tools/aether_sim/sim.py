@@ -84,6 +84,9 @@ class Sim:
     #: killing the guardian actually completes v04_guardian instead of only
     #: emitting an event nobody listens to.
     director: object | None = None
+    #: Dialogue runner, when a conversation is open. Its completion is what
+    #: satisfies `talk_to` objectives.
+    dialogue: object | None = None
     boss_loot_table: str = "boss_forest_guardian"
     #: Internal books: which corpses/ bosses already paid out, and whose death
     #: has already been announced.
@@ -156,6 +159,10 @@ class Sim:
             elif event.startswith(self.PICKUP_PREFIX):
                 item_id = event[len(self.PICKUP_PREFIX):]
                 feed.append(("collected", item_id, 1))
+        dialogue_event = self.dialogue.completed_event() if self.dialogue is not None else None
+        if dialogue_event:
+            feed.append((dialogue_event, self.dialogue.npc_target(), 1))  # type: ignore[union-attr]
+
         for event, target, amount in feed:
             completed = self.director.feed([event], target=target, amount=amount)  # type: ignore[attr-defined]
             self.events.extend("quest_completed_" + q for q in completed)
