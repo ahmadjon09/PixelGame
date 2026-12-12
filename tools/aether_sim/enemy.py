@@ -71,6 +71,15 @@ class EnemyProfile:
             raise AiError(f"{self.id}: telegraph must last at least one tick")
         if self.damage <= 0:
             raise AiError(f"{self.id}: damage must be positive")
+        #: The player's melee reach. An enemy that outranges it can never be traded
+        #: with, which is not a difficulty setting - it is an unwinnable fight.
+        player_reach = 20 * MILLI
+        if self.attack_range_milli > player_reach + TILE_MILLI // 2:
+            raise AiError(
+                f"{self.id}: attack range {self.attack_range_milli} is beyond the "
+                f"player's reach ({player_reach}); the enemy would hit without "
+                "ever being hittable"
+            )
 
 
 #: The three Island 1 enemies. Ranges are in **tiles** converted with TILE_MILLI
@@ -80,7 +89,10 @@ PROFILES: dict[str, EnemyProfile] = {
     "slime": EnemyProfile(
         id="slime",
         sight_milli=6 * TILE_MILLI,
-        attack_range_milli=2 * TILE_MILLI,
+        # Ranges must stay inside the player's own reach (20 px). At 2 tiles a slime
+        # could hit a player who could not hit back, and never had to walk closer:
+        # the fight was unwinnable in melee.
+        attack_range_milli=1 * TILE_MILLI,
         chase_speed_milli=1 * MILLI,      # ~1 px per tick
         damage=4, telegraph_ticks=10,
         attack_cooldown_ticks=40, recover_ticks=15,
@@ -91,7 +103,7 @@ PROFILES: dict[str, EnemyProfile] = {
     "wolf": EnemyProfile(
         id="wolf",
         sight_milli=10 * TILE_MILLI,
-        attack_range_milli=3 * TILE_MILLI,
+        attack_range_milli=1 * TILE_MILLI,
         chase_speed_milli=3 * MILLI,      # ~3 px per tick, noticeably faster
         damage=7, telegraph_ticks=6,
         attack_cooldown_ticks=30, recover_ticks=10,
@@ -101,7 +113,8 @@ PROFILES: dict[str, EnemyProfile] = {
     "treant": EnemyProfile(
         id="treant",
         sight_milli=5 * TILE_MILLI,
-        attack_range_milli=4 * TILE_MILLI,
+        # A treant is big and slow, but its reach still has to be tradeable.
+        attack_range_milli=1 * TILE_MILLI + TILE_MILLI // 2,
         chase_speed_milli=1 * MILLI,
         damage=14, telegraph_ticks=20,
         attack_cooldown_ticks=60, recover_ticks=30,
