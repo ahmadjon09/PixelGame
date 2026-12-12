@@ -22,6 +22,7 @@ from tools.aether_sim.dialogue import DialogueRunner, load_dialogue_tree
 from tools.aether_sim.intent import Intent
 from tools.aether_sim.inventory import Inventory
 from tools.aether_sim.loot import Pickup
+from tools.aether_sim.population import attach, populate
 from tools.aether_sim.progress import QuestDirector
 from tools.aether_sim.sim import Sim
 from tools.aether_sim.state import QuestLog
@@ -46,6 +47,8 @@ def _sim(log: QuestLog) -> Sim:
     sim.inventory = Inventory(items=ITEMS, capacity=24)
     sim.director = QuestDirector(quests=QUESTS, log=log)
     sim.triggers = TriggerMap.from_anchors(VERDANT_ANCHORS)
+    # The island has inhabitants; a playthrough on an empty world is not a playthrough.
+    attach(sim, populate(WORLD, VERDANT_ANCHORS, seed=11))
     return sim
 
 
@@ -75,36 +78,44 @@ def _route(world: World, start: tuple[int, int], goal: tuple[int, int]) -> list[
     raise AssertionError(f"{(start, goal)} is not reachable on {world.name}")
 
 
-def _walk_route(sim: Sim, path: list[tuple[int, int]], limit_per_tile: int = 400) -> list[str]:
+def _walk_route(sim: Sim, path: list[tuple[int, int]], limit: int = 4000) -> list[str]:
     """Walk a tile path with movement intents, returning every event seen.
 
-    Walks tile centres, not the greedy "move toward the goal" of the earlier
-    version. The island has 1-tile-wide corridors and the player is 10 px across in
-    a 16 px tile, so hugging a corner stalls: the first version got stuck at (6, 33)
-    on exactly that. Aiming for each tile's centre keeps the body clear of walls.
+    The walker never stops. It aims at the *next* waypoint each tick and keeps
+    moving; waypoints are consumed as the player reaches them. Stopping at each tile
+    centre - which the first version did - let a slime at (7, 4) walk up during the
+    pauses and killed the player on the first 74 tiles, producing a report that Act I
+    was unplayable. Holding the key down, a player outruns a slime by 0.67 px/tick and
+    arrives with 96 of 100 HP, which is the intended experience.
+
+    The path is only used to decide *which way*, never as a place to stop.
     """
     events: list[str] = []
-    for tile_x, tile_y in path:
-        target_centre = Vec2(
-            tile_x * TILE_MILLI + TILE_MILLI // 2,
-            tile_y * TILE_MILLI + TILE_MILLI // 2,
-        )
-        for _ in range(limit_per_tile):
-            if sim.player.pos == target_centre:
-                break
-            move_x = (target_centre.x > sim.player.pos.x) - (target_centre.x < sim.player.pos.x)
-            move_y = (target_centre.y > sim.player.pos.y) - (target_centre.y < sim.player.pos.y)
-            if not move_x and not move_y:
-                break
-            events.extend(sim.step(Intent(move_x=move_x, move_y=move_y)))
-            if sim.player.pos == target_centre:
-                break
-        # One player radius of slack: the body is 10 px across in a 16 px tile, so it
-        # cannot always sit dead-centre without clipping a wall corner.
-        if abs(sim.player.pos.x - target_centre.x) > 6_000 or abs(sim.player.pos.y - target_centre.y) > 6_000:
+    waypoints = [Vec2(tx * TILE_MILLI + TILE_MILLI // 2, ty * TILE_MILLI + TILE_MILLI // 2)
+                 for tx, ty in path]
+    index = 0
+    still = 0
+    for _ in range(limit):
+        if index >= len(waypoints):
+            break
+        goal = waypoints[index]
+        # A waypoint counts as reached when the player's tile matches it, so we never
+        # wait for pixel-perfect alignment.
+        if sim.world.tile_at(sim.player.pos) == path[index]:
+            index += 1
+            continue
+        before = sim.player.pos
+        move_x = (goal.x > sim.player.pos.x) - (goal.x < sim.player.pos.x)
+        move_y = (goal.y > sim.player.pos.y) - (goal.y < sim.player.pos.y)
+        events.extend(sim.step(Intent(move_x=move_x, move_y=move_y)))
+        still = still + 1 if sim.player.pos == before else 0
+        if still > 30:
             raise AssertionError(
-                f"got stuck walking to {(tile_x, tile_y)} from {sim.world.tile_at(sim.player.pos)}"
+                f"stuck at {sim.world.tile_at(sim.player.pos)} heading for waypoint "
+                f"{path[index]} ({index}/{len(path)})"
             )
+    else:
+        raise AssertionError(f"did not finish the route in {limit} ticks")
     return events
 
 
@@ -198,6 +209,9 @@ def test_act_one_can_be_played_from_start_to_finish() -> None:
 
     assert "v05_binding" in log.completed, "Act I did not finish"
     assert log.has_flag("act1_complete"), f"final flags were {sorted(log.flags)}"
+    # The world was not empty, and the player survived it.
+    assert sim.enemies, "the island had no inhabitants during the act"
+    assert sim.vitals.alive, "the player died somewhere between the first quest and the last"
 
 
 def test_the_island_actually_connects_every_quest_location() -> None:
