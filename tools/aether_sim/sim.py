@@ -80,6 +80,10 @@ class Sim:
     award_loot: bool = True
     #: Boss fight, when this sim is a boss arena.
     boss: BossFight | None = None
+    #: Quest adapter. When set, simulation events advance quest objectives, so
+    #: killing the guardian actually completes v04_guardian instead of only
+    #: emitting an event nobody listens to.
+    director: object | None = None
     boss_loot_table: str = "boss_forest_guardian"
     #: Internal books: which corpses/ bosses already paid out, and whose death
     #: has already been announced.
@@ -128,7 +132,29 @@ class Sim:
 
         self.anim.update(1.0 / float(TICK_RATE), self.player.moving, self.player.facing)
         self.tick += 1
+        self._feed_director()
         return list(self.events)
+
+    def _feed_director(self) -> None:
+        """Hand this tick's events to the quest adapter, if one is attached.
+
+        The target is inferred from the event that fired, because the simulation
+        should not have to know quest ids. `boss_defeated` means the guardian;
+        `enemy_died` carries the profile id in the kill event.
+        """
+        if self.director is None:
+            return
+        targets = {
+            "boss_defeated": self.boss.body.name if self.boss else "boss_forest_guardian",
+            "enemy_died": None,
+        }
+        for event in list(self.events):
+            if event in targets:
+                target = targets[event]
+                if target is None:
+                    continue
+                completed = self.director.feed([event], target=target)  # type: ignore[attr-defined]
+                self.events.extend("quest_completed_" + q for q in completed)
 
     # -- combat --------------------------------------------------------------
 
