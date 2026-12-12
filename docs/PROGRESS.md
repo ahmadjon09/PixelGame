@@ -96,7 +96,7 @@ Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barc
 ## Ochiq blockerlar
 
 B-01 Godot binary · B-02 vizual · B-03 audio · B-05 repo ko‘rinishi (ega qarori) · B-06 branch protection · B-08 asset yuklash ·
-B-09 GitHub Issues · B-10 Actions billing (ega qarori).
+B-09 GitHub Issues. B-10 (Actions billing) **yopildi** — CI 105/105 yashil.
 Batafsil: [`docs/BLOCKERS.md`](./BLOCKERS.md).
 
 ## Qayd
@@ -124,7 +124,7 @@ Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faq
 5. Jasadlar muddati — hozir hech qachon yo'qolmaydi.
 6. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only).
 7. **PROGRESS.md avtomatik tekshirilmaydi** — u 11 PR davomida eskirgan edi; testlar sonini
-   haqiqiy yurgizish bilan solishtiradigan CI qadami kerak (CI B-10 bilan bloklangan).
+   haqiqiy yurgizish bilan solishtiradigan CI qadami kerak (CI endi ishlaydi, B-10 yopilgan).
 
 ## Sessiya natijasi (2026-12-12, PR #30–#41)
 

@@ -71,3 +71,19 @@ jobs:
             echo "possible credential found"; exit 1
           fi
           echo "no credential patterns found"
+
+      # PROGRESS.md went stale for 11 PRs because nothing compared its claimed test
+      # count to reality. Now that CI runs (B-10 closed), it can. This fails the build
+      # when the header lies, which is the only way a status document stays true.
+      - name: PROGRESS.md test count matches the suite
+        run: |
+          claimed=$(grep -oE 'Testlar: \*\*[0-9]+ passed\*\*' docs/PROGRESS.md | grep -oE '[0-9]+' | head -1)
+          if [ -z "$claimed" ]; then
+            echo "docs/PROGRESS.md does not declare 'Testlar: **N passed**'"; exit 1
+          fi
+          # `-q` does not print the "N tests collected" line on this pytest, so the
+          # count comes from the verbose summary instead of the last line of output.
+          actual=$(python -m pytest --collect-only 2>/dev/null | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+')
+          echo "PROGRESS.md claims $claimed; suite collects $actual"
+          test "$claimed" = "$actual" || {
+            echo "PROGRESS.md is stale: it says $claimed but the suite has $actual"; exit 1; }
