@@ -105,3 +105,22 @@ The fallback stops being the primary verification path when **both** are true:
 
 Until then, the fallback is the only place where gameplay behaviour is genuinely tested, and every claim about the game
 is limited to what those tests cover.
+
+---
+
+## 7. Current implementation state (updated per task)
+
+| Component | File | State |
+|---|---|---|
+| Integer vector maths | `tools/aether_sim/vec.py` | done, tested (BUG-003 fixed) |
+| Intent model (C1) | `tools/aether_sim/intent.py` | done, validates unknown actions |
+| World tiles + collision query | `tools/aether_sim/world.py` | done, ASCII world builder |
+| Player movement | `tools/aether_sim/player.py` | done, integer-only, normalised diagonals |
+| Simulation loop + snapshot + trace hash (C0/C2) | `tools/aether_sim/sim.py` | done |
+| Test suite | `tests/` | 13 tests, all passing |
+| Content validation (C4) | — | next |
+| Headless run + summary (C5) | — | next |
+| Save round-trip (C6) | — | later |
+| Accessibility metadata (C7) | — | later |
+
+Run it: `python -m pytest -q` — evidence in `docs/verification/DEV-001.md`.
