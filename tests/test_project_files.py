@@ -7,6 +7,8 @@ values; they do NOT prove Godot accepts them (that needs the engine, B-01).
 from __future__ import annotations
 
 import subprocess
+
+import pytest
 import sys
 from pathlib import Path
 
@@ -51,10 +53,23 @@ def test_main_scene_is_referenced_by_the_project() -> None:
     assert 'run/main_scene="res://scenes/main.tscn"' in PROJECT.read_text(encoding="utf-8")
 
 
+def _gdlint() -> str:
+    """Locate gdlint: PATH first, then the sandbox venv, else skip honestly."""
+    import shutil
+
+    found = shutil.which("gdlint")
+    if found:
+        return found
+    venv = Path.home() / ".godot-tools" / "bin" / "gdlint"
+    if venv.is_file():
+        return str(venv)
+    pytest.skip("gdlint not installed in this environment")
+
+
 def test_main_script_passes_gdlint() -> None:
     """Real lint run - the only code-level check available without the engine."""
     result = subprocess.run(
-        ["gdlint", str(MAIN_SCRIPT)],
+        [_gdlint(), str(MAIN_SCRIPT)],
         capture_output=True,
         text=True,
     )
