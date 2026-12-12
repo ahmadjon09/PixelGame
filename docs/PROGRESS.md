@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-12** · Branch: `arena/6e02614d-pixelgame` · Engine pin: **Godot 4.8-stable**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **277 passed** · Headless: **8/8**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -33,23 +33,32 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P5-01 | Dialogue engine + Saro & Mira trees | ✅ logic | BUG-006 fixed | PR #12, `docs/verification/P5-01.md` |
 | P7-01 | Enemy AI state machine, fairness rule | ✅ logic | parametric fairness test | PR #13, `docs/verification/P7-01.md` |
 | P7-02 | Line of sight, separation, unit fix | ✅ logic | BUG-007 fixed | PR #14, `docs/verification/P7-02.md` |
+| P2-01 | Deterministik Verdant Wilds oroli: 100×100, 6 anchor, yo'llar | ✅ logic | generator o'z reachability assert'ini o'tadi | PR #19, `docs/verification/P2-01.md` |
+| P10-01 | Bitta versiyalangan save: checksum, migratsiya, backup | ✅ logic | 9 kafolat, har biriga test | PR #20, `docs/verification/P10-01.md` |
+| P7-03 | Forest Guardian boss: fazalar, pattern, defeat flag | ✅ logic | 11 test | PR #16, `docs/verification/P7-03.md` |
+| P7-04 | Dushman patrul marshrutlari | ✅ logic | 12 test; PATROL endi haqiqatan harakatlanadi | PR #21, `docs/verification/P7-04.md` |
+| P7-05 | Dushman hujjati o'yinchiga zarar yetkazadi | ✅ logic | 13 test + headless `encounter` | PR #22, `docs/verification/P7-05.md` |
+| P7-06 | O'lim → loot → sumka zanjiri | ✅ logic | 10 test + headless `loot` | PR #23, `docs/verification/P7-06.md` |
+| P8-01 | Kun/tun, ob-havo, dunyo hodisalari | ✅ logic | 16 test | PR #17, `docs/verification/P8-01.md` |
+| P9-01 | Crafting, sandiq, ferma uchastkalari | ✅ logic | 13 test, 4 retsept | PR #18, `docs/verification/P9-01.md` |
 
-**Har bir qator:** `python -m pytest -q` → 160 passed. Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03).
+**Har bir qator:** `python -m pytest` → **277 passed**; `python tools/run_headless.py` → **8 passed, 0 failed**.
+Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
 
 | Faza | Nomi | Holat |
 |---|---|---|
 | Phase 1 | Player movement & camera (P1-01…P1-04) | ⬜ |
-| Phase 2 | Open world / Island 1 (Verdant Wilds) | ⬜ |
-| Phase 3 | Health / Stamina / Inventory | ⬜ |
-| Phase 4 | Combat | ⬜ |
-| Phase 5 | NPCs & Dialogue | ⬜ |
-| Phase 6 | Quest system | ⬜ |
-| Phase 7 | Enemies & AI + Forest Guardian | ⬜ |
-| Phase 8 | Day/night, weather, world events | ⬜ |
-| Phase 9 | Crafting, economy, Sanctuary | ⬜ |
-| Phase 10 | Save / Load | ⬜ |
+| Phase 2 | Open world / Island 1 (Verdant Wilds) | 🔄 logic ✅, art/60 FPS ⏸ B-01/B-02 |
+| Phase 3 | Health / Stamina / Inventory | 🔄 logic ✅, UI ⏸ B-02 |
+| Phase 4 | Combat | 🔄 logic ✅, feel/fairness playtest ⬜ |
+| Phase 5 | NPCs & Dialogue | 🔄 logic ✅, portraits/UI ⏸ B-02/B-08 |
+| Phase 6 | Quest system | 🔄 logic ✅ (Act I), UI ⏸ B-02 |
+| Phase 7 | Enemies & AI + Forest Guardian | 🔄 logic ✅, animatsiya ⏸ B-02 |
+| Phase 8 | Day/night, weather, world events | 🔄 logic ✅, vizual ⏸ B-02 |
+| Phase 9 | Crafting, economy, Sanctuary | 🔄 logic ✅, UI ⏸ B-02 |
+| Phase 10 | Save / Load | 🔄 logic ✅, real disk I/O ⏸ B-01 |
 | Phase 11 | Audio | ⬜ |
 | Phase 12 | UI/UX polish | ⬜ |
 | Phase 13 | Online co-op (2–4) | ⬜ |
@@ -59,9 +68,25 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 
 ## Ochiq blockerlar
 
-B-01 Godot binary · B-02 vizual · B-03 audio · B-05 repo ko‘rinishi (ega qarori) · B-06 branch protection · B-08 asset yuklash.
+B-01 Godot binary · B-02 vizual · B-03 audio · B-05 repo ko‘rinishi (ega qarori) · B-06 branch protection · B-08 asset yuklash ·
+B-09 GitHub Issues · B-10 Actions billing (ega qarori).
 Batafsil: [`docs/BLOCKERS.md`](./BLOCKERS.md).
 
 ## Qayd
 
 Bu jadval faqat **dalili bor** ishlarni ✅ deb belgilaydi. Bloklangan vazifa ⏸ bo‘lib qoladi va sabab yoziladi.
+
+## Nima uchun hamma faza "🔄"
+
+Hech bir faza to'liq ✅ emas, chunki **hech bir faza hali ekranda ko'rilmagan va eshitilmagan**. Mantiq qatlami test bilan
+dalillangan, lekin dizayn hujjatlari talab qiladigan 60 FPS, 16×16 piksel ko'rinishi, audio palitra va o'yin hissi —
+bularning barchasi B-01 (Godot binary), B-02 (ko'rish) va B-03 (audio) bilan bloklangan.
+
+Bu qatorlarni ✅ qilish uchun bitta narsa kerak: ishlaydigan Godot. Ungacha faqat "logic ✅, appearance ⏸" yozish halol.
+
+## Keyingi ishlar (mantiq qatlamida, bloklanmagan)
+
+1. Dushman o'limi animatsiyasi va o'lim holatining saqlanishi.
+2. Boss → o'yinchi zarari `Encounter` orqali (hozir `boss.apply_damage` alohida yo'l).
+3. GDScript port: mantiq modullarini `scripts/` ga ko'chirish (gdlint bilan tekshiriladi).
+4. UI wireframe spetsifikatsiyalari (matn, 16×16 grid, klaviatura-only) — art yo'q, lekin joylashuv hujjatlashadi.
