@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "_comment": "Mira, the lost cartographer who was never lost. Source: KATTA_STORY_SOUND_VA_UI.md section 3-4. She asks for help finishing the map and refuses to be remembered as a victim. The final choice (public or private map) is a flag, and only resolves in V05.",
+  "dialogue": {
+    "id": "mira_act1",
+    "npc": "npc_mira",
+    "entry": "first_meet",
+    "lines": [
+      {
+        "id": "first_meet",
+        "speaker": "mira",
+        "text_key": "dlg.mira.first_meet",
+        "repeat": "once",
+        "next_line": "mira_asks",
+        "sets_flags": ["met_mira"]
+      },
+      {
+        "id": "mira_asks",
+        "speaker": "mira",
+        "text_key": "dlg.mira.mira_asks",
+        "choices": [
+          {
+            "id": "show_map",
+            "text_key": "dlg.mira.choice.show_map",
+            "goto": "show_response"
+          },
+          {
+            "id": "hide_map",
+            "text_key": "dlg.mira.choice.hide_map",
+            "goto": "hide_response"
+          }
+        ]
+      },
+      {
+        "id": "show_response",
+        "speaker": "mira",
+        "text_key": "dlg.mira.show_response",
+        "next_line": "mira_deal",
+        "sets_flags": ["leaning_public"]
+      },
+      {
+        "id": "hide_response",
+        "speaker": "mira",
+        "text_key": "dlg.mira.hide_response",
+        "next_line": "mira_deal",
+        "sets_flags": ["leaning_private"]
+      },
+      {
+        "id": "mira_deal",
+        "speaker": "mira",
+        "text_key": "dlg.mira.mira_deal",
+        "repeat": "repeat"
+      },
+      {
+        "id": "final_choice",
+        "speaker": "mira",
+        "text_key": "dlg.mira.final_choice",
+        "requires": ["guardian_defeated", "mira_map_found"],
+        "repeat": "once",
+        "choices": [
+          {
+            "id": "open_the_map",
+            "text_key": "dlg.mira.choice.open_the_map",
+            "goto": "ending_public",
+            "sets_flags": ["map_public"]
+          },
+          {
+            "id": "keep_the_map",
+            "text_key": "dlg.mira.choice.keep_the_map",
+            "goto": "ending_private",
+            "sets_flags": ["map_private"]
+          }
+        ]
+      },
+      {
+        "id": "ending_public",
+        "speaker": "mira",
+        "text_key": "dlg.mira.ending_public",
+        "repeat": "repeat"
+      },
+      {
+        "id": "ending_private",
+        "speaker": "mira",
+        "text_key": "dlg.mira.ending_private",
+        "repeat": "repeat"
+      }
+    ]
+  }
+}
