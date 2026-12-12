@@ -22,3 +22,16 @@ Holat belgilari: **OPEN** (yechilmagan) · **WORKAROUND** (aylanma yo‘l bor) �
 - Har bir blocker uchun **haqiqiy xato matni va buyruq** `docs/ENVIRONMENT.md` yoki tegishli dev logda saqlanadi.
 - Blocker yopilganda: dalil (buyruq + chiqish) yoziladi, keyin holat `RESOLVED` ga o‘zgartiriladi. "Bo‘lishi kerak" asosida yopilmaydi.
 - Blocker ishni to‘liq to‘xtatmaydi: engine talab qilmaydigan ishlar davom etadi.
+
+---
+
+## Muhim jarayon qaydi (2026-12-12)
+
+**Branch siyosati.** Bu sessiya `arena/6e02614d-pixelgame` branchiga bog‘langan va boshqa branchga o‘tib bo‘lmaydi.
+Shu sababli hujjat talab qilgan `feature/<nom>` branch ochilmadi: ish sessiya branchida bajarildi, PR esa shu branchdan `main` ga ochildi.
+Boshqa branchga o‘tish yoki uni push qilish texnik jihatdan sessiya bilan bog‘lanmaydi. **Bu chetlanish har bir PR tavsifida yoziladi** —
+yashirilmaydi. Sessiya imkon bersa (yangi sessiya yoki boshqa branch ochish huquqi), keyingi vazifalar hujjatga mos `feature/...` branchlarda bajariladi.
+
+**Muammoga bog‘liq issue.** B-09 (issues:write yo‘q) tufayli GitHub issue ochilmadi. Har bir vazifaning issue matni `docs/issues/` da
+yuritiladi, PR esa shu faylga havola qiladi va tavsifida ruxsat yo‘qligini ko‘rsatadi. Ruxsat paydo bo‘lganda, fayllardagi matn bilan
+haqiqiy issue’lar ochiladi va PR’lar bog‘lanadi.
