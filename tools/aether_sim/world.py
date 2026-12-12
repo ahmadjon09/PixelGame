@@ -15,6 +15,12 @@ from .vec import MILLI, Vec2
 #: Tile edge length in milli-units (16 source pixels at 1 px = 1 world unit).
 TILE_MILLI: int = 16 * MILLI
 
+#: Characters accepted by ``World.from_ascii``. Terrain kinds that block movement,
+#: plus the walkable decorations produced by the island generator.
+#: Water is walkable at this layer: swimming is a movement rule, not a collision one.
+SOLID_CHARS: frozenset[str] = frozenset({"#", "T", "R"})
+WALKABLE_CHARS: frozenset[str] = frozenset({".", ",", "*", "~"})
+
 
 @dataclass(frozen=True, slots=True)
 class World:
@@ -61,7 +67,14 @@ class World:
 
     @classmethod
     def from_ascii(cls, rows: list[str], *, name: str = "ascii_world") -> "World":
-        """Build a world from ASCII art: ``#`` solid, ``.`` walkable.
+        """Build a world from ASCII art.
+
+        Solid: ``#`` rock, ``T`` tree, ``R`` ruin wall.
+        Walkable: ``.`` grass, ``,`` path, ``*`` flower, ``~`` water.
+
+        Water is walkable at this layer because swimming is a movement rule, not
+        a collision one; the island generator marks it blocking for now and that
+        decision is revisited when swimming exists.
 
         Raises:
             ValueError: on ragged rows or unknown characters.
@@ -74,8 +87,10 @@ class World:
             if len(row) != width:
                 raise ValueError(f"ragged ascii world at row {ty}: {len(row)} != {width}")
             for tx, char in enumerate(row):
-                if char == "#":
+                if char in SOLID_CHARS:
                     solids.add((tx, ty))
-                elif char != ".":
+                elif char in WALKABLE_CHARS:
+                    continue
+                else:
                     raise ValueError(f"unknown tile char {char!r} at {(tx, ty)}")
         return cls(width=width, height=len(rows), solids=frozenset(solids), name=name)
