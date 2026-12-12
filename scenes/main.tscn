@@ -1,0 +1,49 @@
+[gd_scene load_steps=4 format=3 uid="uid://aetherfallmain"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[sub_resource type="Gradient" id="Gradient_boot"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.0706, 0.0784, 0.1176, 1, 0.1569, 0.1176, 0.2196, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_boot"]
+gradient = SubResource("Gradient_boot")
+width = 1280
+height = 720
+fill = 1
+fill_from = Vector2(0.5, 0)
+fill_to = Vector2(0.5, 1)
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="World" type="Node2D" parent="."]
+
+[node name="Background" type="Sprite2D" parent="World"]
+texture = SubResource("GradientTexture2D_boot")
+centered = false
+
+[node name="Beacon" type="Polygon2D" parent="World"]
+position = Vector2(640, 300)
+color = Color(0.627, 0.529, 0.902, 1)
+polygon = PackedVector2Array(0, -60, 42, -20, 26, 40, -26, 40, -42, -20)
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="TitleLabel" type="Label" parent="UI"]
+offset_left = 80.0
+offset_top = 420.0
+offset_right = 1200.0
+offset_bottom = 500.0
+theme_override_font_sizes/font_size = 56
+text = "AETHERFALL"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="UI"]
+offset_left = 80.0
+offset_top = 510.0
+offset_right = 1200.0
+offset_bottom = 560.0
+theme_override_font_sizes/font_size = 22
+text = "Phase 0 - harness online"
+horizontal_alignment = 1
