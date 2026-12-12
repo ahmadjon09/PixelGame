@@ -7,6 +7,7 @@ import pytest
 from tools.aether_sim.combat import Combatant
 from tools.aether_sim.enemy import PROFILES, AiError, AiState, Enemy, EnemyProfile
 from tools.aether_sim.vec import MILLI, Vec2
+from tools.aether_sim.world import TILE_MILLI
 from tools.aether_sim.vitals import Vitals
 
 
@@ -26,7 +27,7 @@ def test_enemy_starts_patrolling_when_nothing_happens() -> None:
     enemy = _enemy()
     events: list[str] = []
     for _ in range(70):
-        events.extend(enemy.tick(Vec2(100 * MILLI, 0)))
+        events.extend(enemy.tick(Vec2(100 * TILE_MILLI, 0)))
     assert enemy.state is AiState.PATROL
     assert "enemy_patrolling" in events
 
@@ -113,3 +114,51 @@ def test_chase_is_deterministic() -> None:
         return positions
 
     assert run() == run()
+
+
+def test_wall_breaks_aggro_when_a_world_is_supplied() -> None:
+    """An enemy must not chase through solid geometry (docs: sight + line of sight)."""
+    from tools.aether_sim.world import TILE_MILLI, World
+
+    world = World.from_ascii(
+        [
+            ".......",
+            "...#...",
+            ".......",
+        ],
+        name="wall_test",
+    )
+    # enemy left of the wall, player on the other side, within sight radius
+    enemy = _enemy("wolf", Vec2(TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2))
+    player = Vec2(5 * TILE_MILLI + TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2)
+
+    assert (player - enemy.body.pos).length_sq() < (enemy.profile.sight_milli) ** 2, (
+        "test setup error: the player must be inside the sight radius"
+    )
+    enemy.tick(player, world)
+    assert enemy.state is not AiState.CHASE, "a wall must block aggro"
+
+    # With no wall in the way the same enemy does spot the player.
+    open_world = World.from_ascii([".......", ".......", "......."], name="open_test")
+    fresh = _enemy("wolf", Vec2(TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2))
+    fresh.tick(player, open_world)
+    assert fresh.state is AiState.CHASE
+
+
+def test_enemy_loses_the_player_when_a_wall_appears() -> None:
+    """A chasing enemy that loses sight must give up, not keep hunting blind."""
+    from tools.aether_sim.world import TILE_MILLI, World
+
+    open_world = World.from_ascii([".......", ".......", "......."], name="open")
+    # Far enough that the wolf chases instead of attacking immediately.
+    enemy = _enemy("wolf", Vec2(TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2))
+    player = Vec2(8 * TILE_MILLI + TILE_MILLI // 2, TILE_MILLI + TILE_MILLI // 2)
+    enemy.tick(player, open_world)
+    assert enemy.state is AiState.CHASE
+
+    walled = World.from_ascii([".........", "....#....", "........."], name="walled")
+    events: list[str] = []
+    for _ in range(3):
+        events.extend(enemy.tick(player, walled))
+    assert "enemy_lost_player" in events
+    assert enemy.state is AiState.IDLE

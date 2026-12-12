@@ -9,8 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: One world tile is 16 source pixels; the simulation works in milli-units of a
-#: world unit so that movement maths stays exact and integer.
+#: Base grid unit. **1 MILLI = 1 source pixel = 1 world unit.**
+#: A tile is 16 MILLI (see ``world.TILE_MILLI``), so a "3-tile range" is ``48 * MILLI``.
+#:
+#: Naming note (learned the hard way in P7-02): "MILLI" is a historical name and is
+#: misleading - it is *not* a thousandth of a tile. Every range/speed number must be
+#: multiplied by MILLI to become comparable with positions. Mixing raw numbers with
+#: MILLI-scaled ones silently produces ranges of 0.3 tiles, which looks like an AI
+#: bug and is really a unit bug.
 MILLI: int = 1000
 
 

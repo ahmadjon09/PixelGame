@@ -14,7 +14,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .combat import Combatant, Telegraph
+from .sight import has_line_of_sight
 from .vec import MILLI, Vec2
+from .world import TILE_MILLI, World
 
 
 class AiError(ValueError):
@@ -58,21 +60,32 @@ class EnemyProfile:
             raise AiError(f"{self.id}: damage must be positive")
 
 
-#: The three Island 1 enemies. Numbers are placeholders, not tuned.
+#: The three Island 1 enemies. Ranges are in **tiles** converted with TILE_MILLI
+#: so they are meaningful against the 16x16 grid. Numbers are placeholders, not tuned.
+#: Speeds are *milli per tick* (already divided by 60), so a wolf covers ~4 px/tick.
 PROFILES: dict[str, EnemyProfile] = {
     "slime": EnemyProfile(
-        id="slime", sight_milli=6 * MILLI, attack_range_milli=2 * MILLI,
-        chase_speed_milli=1 * MILLI, damage=4, telegraph_ticks=10,
+        id="slime",
+        sight_milli=6 * TILE_MILLI,
+        attack_range_milli=2 * TILE_MILLI,
+        chase_speed_milli=1 * MILLI,      # ~1 px per tick
+        damage=4, telegraph_ticks=10,
         attack_cooldown_ticks=40, recover_ticks=15,
     ),
     "wolf": EnemyProfile(
-        id="wolf", sight_milli=10 * MILLI, attack_range_milli=3 * MILLI,
-        chase_speed_milli=4 * MILLI, damage=7, telegraph_ticks=6,
+        id="wolf",
+        sight_milli=10 * TILE_MILLI,
+        attack_range_milli=3 * TILE_MILLI,
+        chase_speed_milli=3 * MILLI,      # ~3 px per tick, noticeably faster
+        damage=7, telegraph_ticks=6,
         attack_cooldown_ticks=30, recover_ticks=10,
     ),
     "treant": EnemyProfile(
-        id="treant", sight_milli=5 * MILLI, attack_range_milli=4 * MILLI,
-        chase_speed_milli=1 * MILLI, damage=14, telegraph_ticks=20,
+        id="treant",
+        sight_milli=5 * TILE_MILLI,
+        attack_range_milli=4 * TILE_MILLI,
+        chase_speed_milli=1 * MILLI,
+        damage=14, telegraph_ticks=20,
         attack_cooldown_ticks=60, recover_ticks=30,
     ),
 }
@@ -91,8 +104,15 @@ class Enemy:
     #: Last position where the player was seen; used to keep chasing briefly.
     last_known: Vec2 = field(default_factory=lambda: Vec2(0, 0))
 
-    def tick(self, player_pos: Vec2) -> list[str]:
-        """Advance one tick. Returns events the presentation layer must show."""
+    def tick(self, player_pos: Vec2, world: World | None = None) -> list[str]:
+        """Advance one tick. Returns events the presentation layer must show.
+
+        Args:
+            player_pos: where the player is now.
+            world: when given, aggro also requires a clear line of sight, so an
+                enemy cannot chase through a wall. Omitting it keeps the older
+                radius-only behaviour for tests that do not model geometry.
+        """
         events: list[str] = []
         if not self.body.vitals.alive:
             if self.state is not AiState.DEAD:
@@ -107,8 +127,12 @@ class Enemy:
         distance = player_pos - self.body.pos
         distance_sq = distance.length_sq()
 
+        can_see = distance_sq <= self.profile.sight_milli ** 2
+        if can_see and world is not None:
+            can_see = has_line_of_sight(world, self.body.pos, player_pos)
+
         if self.state in (AiState.IDLE, AiState.PATROL):
-            if distance_sq <= self.profile.sight_milli ** 2:
+            if can_see:
                 self._enter(AiState.CHASE)
                 self.last_known = player_pos
                 events.append("enemy_spotted_player")
@@ -127,7 +151,7 @@ class Enemy:
                 )
                 events.append("enemy_winding_up")
             else:
-                step = self.profile.chase_speed_milli // 60
+                step = self.profile.chase_speed_milli
                 if step <= 0:
                     step = 1
                 move = Vec2(
@@ -135,7 +159,10 @@ class Enemy:
                     _clamp(distance.y, step),
                 )
                 self.body.pos = self.body.pos + move
-                if distance_sq > (self.profile.sight_milli * 2) ** 2:
+                lost = distance_sq > (self.profile.sight_milli * 2) ** 2
+                if not lost and world is not None:
+                    lost = not has_line_of_sight(world, self.body.pos, player_pos)
+                if lost:
                     self._enter(AiState.IDLE)
                     events.append("enemy_lost_player")
 
