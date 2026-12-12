@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "_comment": "Starter crafting tree. Every id references items_core.json. Costs are placeholders pending a balance pass.",
+  "recipes": [
+    {
+      "id": "brew_potion_small",
+      "result_item": "potion_small",
+      "result_count": 1,
+      "ingredients": [
+        {"item_id": "wood_bundle", "count": 2}
+      ],
+      "station": "alchemy"
+    },
+    {
+      "id": "bundle_wood",
+      "result_item": "wood_bundle",
+      "result_count": 1,
+      "ingredients": [
+        {"item_id": "bread_travel", "count": 1}
+      ],
+      "station": "hand"
+    },
+    {
+      "id": "brew_potion_memory",
+      "result_item": "potion_memory",
+      "result_count": 1,
+      "ingredients": [
+        {"item_id": "potion_small", "count": 2},
+        {"item_id": "wood_bundle", "count": 3}
+      ],
+      "station": "alchemy",
+      "requires_flags": ["met_saro"]
+    },
+    {
+      "id": "forge_travel_blade",
+      "result_item": "blade_trainee",
+      "result_count": 1,
+      "ingredients": [
+        {"item_id": "wood_bundle", "count": 5}
+      ],
+      "station": "forge",
+      "requires_flags": ["guardian_defeated"]
+    }
+  ]
+}
