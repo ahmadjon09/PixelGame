@@ -124,3 +124,8 @@ is limited to what those tests cover.
 | Accessibility metadata (C7) | — | later |
 
 Run it: `python -m pytest -q` — evidence in `docs/verification/DEV-001.md`.
+
+| Animation state (facing, clip, frame clock) | `tools/aether_sim/animation.py` | done, tick-driven, in every snapshot |
+| Headless runner (C5) | `tools/run_headless.py` | done, 4 scenarios, exit code enforced |
+| Quest runtime + save envelope (C6) | `tools/aether_sim/state.py` | done, double-grant guard tested |
+| Input map + layers as data | `tools/aether_sim/config/input_map.py` | done, generates `project.godot` |
