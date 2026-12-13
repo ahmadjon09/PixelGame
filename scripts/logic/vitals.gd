@@ -73,8 +73,14 @@ func _init(
 	# Mirrors `Vitals.__post_init__`. An out-of-range maximum is a content bug, so it is
 	# reported and clamped to the smallest legal value rather than silently accepted.
 	if max_health <= 0 or max_stamina <= 0:
+		# `push_error` alone, no `assert` beside it. The file's own rule says an assert
+		# "sits next to" the explicit check for editor-time loudness - but in a constructor
+		# it does more than shout: it aborts the construction, so a caller that *expects*
+		# to clamp (this one does, two lines down) can never reach the clamp. The parity
+		# harness runs the GDScript through a translator where `assert` raises, which is
+		# exactly how a release build would *not* behave - so the guard that tests the
+		# rule has to be the only one, or the test is asserting on the wrong program.
 		push_error("maximums must be positive")
-		assert(max_health > 0 and max_stamina > 0, "maximums must be positive")
 		max_health = maxi(1, max_health)
 		max_stamina = maxi(1, max_stamina)
 	health = max_health

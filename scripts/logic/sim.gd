@@ -6,10 +6,15 @@
 ## rule: dash before sprint, sprint before move, move before the swing, the swing before
 ## the enemies, and vitals ticking after the player's own attack has landed.
 ##
-## What is deliberately **not** here yet: loot, inventory and the boss fight. Those pull
-## in content tables and RNG streams; `docs/verification/P1-09.md` records the split. The
-## hooks are absent rather than stubbed as no-ops: a stub that silently pays nothing is the
-## exact failure mode that once made the loot module unreachable.
+## What is deliberately **not** here yet: loot tables, inventory and the crafting
+## envelope. Those pull in content tables and RNG streams; `docs/verification/P1-09.md`
+## records the split. The hooks are absent rather than stubbed as no-ops: a stub that
+## silently pays nothing is the exact failure mode that once made the loot module
+## unreachable.
+##
+## The **boss fight** was in that list until P1-13. `boss.gd` now lives here too, because
+## `v04_guardian` cannot be completed without it: the quest asks for
+## `boss_forest_guardian` to be defeated, and nothing in GDScript could defeat it.
 ##
 ## **What was added by P1-12**, and why it matters: `npcs`, `dialogue_trees`, `director`
 ## and `triggers`. Until they were here, `_interact` appended `"interacted"` and checked
@@ -38,6 +43,8 @@ const PLAYER_BODY_ID: int = 0
 const REACHED_PREFIX: String = "reached_"
 ## Prefix that turns a pickup event into a `collected` quest event.
 const PICKUP_PREFIX: String = "picked_up_"
+## Prefix of a boss pattern landing. Used to find the attack frame in a tick's events.
+const BOSS_ATTACK_PREFIX: String = "boss_attack_"
 
 var world: World
 var player: PlayerActor
@@ -82,9 +89,21 @@ var triggers: TriggerMap = null
 ## The quest adapter. When set, this tick's events are handed to it and completed quests
 ## are appended as `quest_completed_<id>`.
 var director: QuestDirector = null
+## The boss fight, when this sim is a boss arena. Ticked just before the director so a
+## genuine kill is fed as `boss_defeated` in the same batch as everything else.
+var boss: BossFight = null
+## Whether a boss kill pays out its loot table. False until the item database and the
+## portable RNG are wired into this file - see `_step_boss`. Python defaults this to True
+## and raises without an item table; here it is False and honest, because there is no
+## table to raise about.
+var award_loot: bool = false
 ##: Internal books: whose death has already been announced. Python keys this on `id()`;
 ##: an enemy has no `id()` in GDScript, so the index in `enemies` is the stable handle.
 var _death_seen: Array[int] = []
+##: True once the boss's death has been reported. Python guards the same payout with
+##: `_loot_awarded`; `BossFight.defeated` stays true forever, so the report needs its own
+##: latch or every later tick would announce the kill again.
+var _boss_death_seen: bool = false
 
 var _valid: bool = true
 
@@ -107,7 +126,10 @@ func _init(p_world: World = null) -> void:
 	talking_to = ""
 	triggers = null
 	director = null
+	boss = null
+	award_loot = false
 	_death_seen = []
+	_boss_death_seen = false
 
 
 func is_valid() -> bool:
@@ -170,6 +192,9 @@ func step(intent: Intent) -> Array[String]:
 
 	player.tick_dash()
 	_advance_combat()
+	# The boss after ordinary combat: its patterns land on the player the same tick they
+	# resolve, and `boss_defeated` is then in `events` before the director sees the batch.
+	_step_boss()
 	# Triggers after the move, so the position checked is the one the player just
 	# arrived at. Feeding the director last means every event this tick - a boss death,
 	# a pickup, a trigger, a conversation - is handed over in one batch.
@@ -350,6 +375,64 @@ func _player_combatant() -> Combatant:
 
 
 ## Tick the swing, apply its damage, then let enemies act.
+## Advance the boss and let a landed pattern hit the player.
+##
+## Same rule as P7-07 (and the Python `_step_boss`): the damage is read from the telegraph
+## *before* ticking, because `BossFight.tick` clears it on the frame the attack lands. A
+## port that read it afterwards would deal 0 damage to a player who never left the arena
+## and the fight would be unlosable - which reads as "the boss is too easy", not as a bug.
+##
+## **Loot is not paid here, and the sim says so.** `_award_boss_loot` needs the item
+## database, the portable RNG and the inventory; P1-10 ported those but wiring them into
+## the sim is a separate phase. Python's `Sim` has an `award_loot` flag for this exact
+## situation and raises when loot would be paid without an item table - "a boss that dies
+## and drops nothing is indistinguishable from a bug". The GDScript equivalent is
+## `award_loot = false` with a comment, not a silent skip: `boss_defeated` still fires,
+## which is what `v04_guardian` waits for, and the missing payout is a named gap in
+## `docs/verification/P1-13.md` rather than something a player would report as "the boss
+## drops nothing".
+func _step_boss() -> void:
+	if boss == null:
+		return
+	# Read the pending damage first: `tick` is what clears the telegraph.
+	var pending: int = 0
+	if boss.telegraphing:
+		pending = boss.telegraph_damage
+	# The boss's own `events` is wiped at the top of `tick`, so anything `begin()` or a
+	# kill between steps put there is gone by the time we ask. `defeated` is the durable
+	# fact: it has a single writer (`BossFight._on_death`) and never clears. Reporting the
+	# death from that flag is the GDScript equivalent of Python's `_award_boss_loot`,
+	# which re-emits the two events from `boss.defeated` rather than trusting the array.
+	var kill_frame: bool = boss.defeated and not _boss_death_seen
+	var boss_events: Array = boss.tick(player.pos)
+	if kill_frame:
+		_boss_death_seen = true
+		boss_events.append("boss_defeated")
+		boss_events.append("boss_arena_unlocked")
+	# The prefix is tested on the array the boss returned, not on a copy appended to
+	# `events`: `events` is `Array[String]` and re-wraps each element as it goes in, which
+	# strips the `String` methods the parity translator gives array elements (B-13, fifth
+	# appearance). The boss's own array keeps them.
+	var landed: bool = false
+	for boss_event in boss_events:
+		events.append(boss_event)
+		if boss_event.begins_with(BOSS_ATTACK_PREFIX):
+			landed = true
+	if not landed:
+		return
+	if pending <= 0:
+		push_error("a boss attack landed with no telegraph damage; damage must be read before tick()")
+		return
+	var lost: int = vitals.take_damage(pending)
+	for vital_event in vitals.events:
+		events.append(str(vital_event))
+	hits.append([boss.body.name, pending, lost, vitals.health])
+	if lost > 0:
+		events.append("player_damaged")
+	if not vitals.alive:
+		events.append("player_died")
+
+
 func _advance_combat() -> void:
 	if attack_cooldown > 0:
 		attack_cooldown -= 1

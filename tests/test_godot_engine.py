@@ -743,3 +743,159 @@ def test_the_engine_keeps_a_gated_ending_shut(story_probe_output: str) -> None:
 def test_the_engine_loads_both_real_dialogue_trees(story_probe_output: str) -> None:
     out = story_probe_output
     assert f"TREE_LINES|{P1_12_SARO_LINES}|{P1_12_MIRA_LINES}" in out, out
+
+
+# -- P1-13: the Forest Guardian, on the engine -------------------------------
+
+#: The Guardian's fight, run by the engine. Every number here was produced by the Python
+#: reference for the same script; a change in either implementation shows up as a mismatch.
+P1_13_ARENA_RADIUS = 160_000
+P1_13_PHASE = "storm"
+P1_13_DEATH = 'BOSS|["boss_defeated", "boss_arena_unlocked"]'
+
+
+def _boss_probe() -> str:
+    """A real fight: breathe, telegraph, land, cross 50%, die, and complete `v04_guardian`.
+
+    Written as one string so the probe cannot drift from the test that asserts on it.
+    """
+    return (
+        "extends SceneTree\n"
+        "\n"
+        "func _fight() -> BossFight:\n"
+        "\tvar body := Combatant.new(\"boss_forest_guardian\", Vitals.new(200, 200),"
+        " Vector2i(1296000, 1256000), 8000, 99)\n"
+        "\treturn BossFight.new(body, Vector2i(1296000, 1256000))\n"
+        "\n"
+        "func _init() -> void:\n"
+        "\tvar fight := _fight()\n"
+        '\tprint("RADIUS|", fight.arena_radius, "|", BossFight.PHASE_CHANGE_AT)\n'
+        '\tprint("FRESH|", fight.is_valid(), "|", fight.arena_locked)\n'
+        "\n"
+        "\tfight = _fight()\n"
+        "\tfight.begin()\n"
+        '\tprint("BEGIN|", fight.arena_locked, "|", fight.phase, "|", fight.events)\n'
+        "\n"
+        "\t# 260 ticks of a real fight, with a hit at 120 that crosses 50%.\n"
+        "\tvar seen: Array[String] = []\n"
+        "\tfor t in 260:\n"
+        "\t\tif t == 120:\n"
+        "\t\t\tvar dmg: Array = BossFight.apply_damage(fight, 101)\n"
+        "\t\t\tfor e in dmg:\n"
+        "\t\t\t\tseen.append(e)\n"
+        "\t\t\tcontinue\n"
+        "\t\tfor e in fight.tick(Vector2i(1296000, 1256000)):\n"
+        "\t\t\tseen.append(e)\n"
+        '\tprint("AFTER|", fight.phase, "|", fight.body.vitals.health, "|",'
+        " fight.pattern_index)\n"
+        '\tprint("BANK|", seen.has("boss_telegraph_bank_claim"), "|",'
+        ' seen.has("boss_attack_bank_claim"))\n'
+        '\tprint("PHASE2|", seen.has("boss_phase_two"), "|", seen.has("boss_shows_intent"))\n'
+        '\tprint("GAP|", fight.safe_gap())\n'
+        "\n"
+        "\t# A kill through the damage path, then a second one that must be silent.\n"
+        "\tvar death := _fight()\n"
+        "\tdeath.begin()\n"
+        '\tprint("BOSS|", BossFight.apply_damage(death, 10000))\n'
+        '\tprint("AGAIN|", BossFight.apply_damage(death, 10000), "|", death.defeated, "|",'
+        " death.arena_locked)\n"
+        '\tprint("QUIET|", death.tick(Vector2i(1296000, 1256000)))\n'
+        "\n"
+        "\t# The pipeline: reach the arena, then kill, and the quest closes by itself.\n"
+        "\tvar quests := QuestDatabase.from_json(FileAccess.get_file_as_string("
+        '"res://data/quests/act1_verdant.json"))\n'
+        "\tvar sim := Sim.new(World.new(100, 100))\n"
+        "\tsim.director = QuestDirector.new(quests, QuestLog.new())\n"
+        '\tsim.triggers = TriggerMap.from_anchors([{"id": "guardian_arena",'
+        ' "tile_x": 80, "tile_y": 78, "radius": 8}])\n'
+        '\tsim.director.log.accept(quests.find("v04_guardian"))\n'
+        "\tsim.player.pos = Vector2i(1296000, 1256000)\n"
+        "\tsim.boss = _fight()\n"
+        "\tsim.boss.begin()\n"
+        '\tprint("REACH|", sim.step(Intent.new()))\n'
+        "\tBossFight.apply_damage(sim.boss, 10000)\n"
+        '\tprint("KILL|", sim.step(Intent.new()))\n'
+        '\tprint("LOG|", sim.director.log.to_dict()["completed"], "|",'
+        ' sim.director.log.active)\n'
+        '\tprint("FLAGS|", sim.director.log.to_dict()["flags"])\n'
+        '\tprint("SILENT|", sim.step(Intent.new()))\n'
+        "\n"
+        "\t# The boss must be able to hurt the player, or it is a cutscene.\n"
+        "\tvar arena := Sim.new(World.new(100, 100))\n"
+        "\tarena.player.pos = Vector2i(1296000, 1256000)\n"
+        "\tarena.boss = _fight()\n"
+        "\tarena.boss.begin()\n"
+        "\tfor _i in 400:\n"
+        "\t\tarena.step(Intent.new())\n"
+        '\tprint("HURT|", arena.hits.size() > 0, "|", 100 - arena.vitals.health)\n'
+        "\tquit()\n"
+    )
+
+
+@pytest.fixture(scope="module")
+def boss_probe_output() -> str:
+    if not any(c.is_file() for c in CANDIDATES) and not (
+        shutil.which("godot") or shutil.which("godot4")
+    ):
+        pytest.skip("Godot binary not installed — B-01 is open again")
+    probe = GODOT_HOME / "boss_probe.gd"
+    GODOT_HOME.mkdir(parents=True, exist_ok=True)
+    probe.write_text(_boss_probe(), encoding="utf-8")
+    result = _run("-s", str(probe), timeout=300)
+    return result.stdout + result.stderr
+
+
+def test_the_boss_probe_parses_and_runs(boss_probe_output: str) -> None:
+    out = boss_probe_output
+    assert "Parse Error" not in out, out
+    assert "SCRIPT ERROR" not in out, out
+    assert f"RADIUS|{P1_13_ARENA_RADIUS}|50" in out, out
+
+
+def test_the_engine_locks_the_arena_on_begin(boss_probe_output: str) -> None:
+    out = boss_probe_output
+    assert "FRESH|true|false" in out, out
+    assert 'BEGIN|true|roots|["boss_arena_locked", "boss_fight_started"]' in out, out
+
+
+def test_the_engine_enters_phase_two_and_reads_the_new_pattern(
+    boss_probe_output: str,
+) -> None:
+    """The doc's rule on hardware: phase two adds a *pattern*, not just bigger numbers."""
+    out = boss_probe_output
+    assert f'AFTER|{P1_13_PHASE}' in out, out
+    assert "BANK|true|true" in out, out
+    assert "PHASE2|true|true" in out, out
+
+
+def test_the_engine_announces_the_kill_exactly_once(boss_probe_output: str) -> None:
+    out = boss_probe_output
+    assert P1_13_DEATH in out, out
+    assert "AGAIN|[]|true|false" in out, out
+    assert "QUIET|[]" in out, out
+
+
+def test_the_engine_completes_the_guardian_quest_from_a_kill(
+    boss_probe_output: str,
+) -> None:
+    """**The claim of P1-13 on real hardware.**
+
+    Before this phase `sim.gd` had no `boss` field, so `v04_guardian` could not be finished
+    in GDScript at all: Act I stopped at the arena.
+    """
+    out = boss_probe_output
+    assert 'REACH|["reached_guardian_arena"]' in out, out
+    assert 'KILL|["boss_defeated", "boss_arena_unlocked",'\
+           ' "quest_completed_v04_guardian"]' in out, out
+    assert 'LOG|["v04_guardian"]|["v05_binding"]' in out, out
+    assert 'FLAGS|["guardian_defeated", "heart_fragment_1"]' in out, out
+    assert "SILENT|[]" in out, out
+
+
+def test_the_engine_boss_actually_hurts_the_player(boss_probe_output: str) -> None:
+    """A boss that deals no damage reads as "too easy", not as a bug - so it is tested."""
+    out = boss_probe_output
+    assert "HURT|true|" in out, out
+    damage = re.search(r"HURT\|true\|(\d+)", out)
+    assert damage, out
+    assert int(damage.group(1)) > 0, out
