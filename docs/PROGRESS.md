@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-13** · Engine pin: **Godot 4.8-stable** · Testlar: **978 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-13** · Engine pin: **Godot 4.8-stable** · Testlar: **979 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -78,6 +78,7 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 **Har bir qator:** `python -m pytest` → **955 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 | P1-15 | **Beta**: orol jonli, shard'lar yig'iladi, paket — **o'ynaladi** | ✅ **gate o'tdi** | **975 test**; **15 dushman** Python reference bilan bir xil (`SPAWN|15`), **4 pickup**; uch shard → `quest_completed_v02_shards`; HUD inventar ko'rsatadi; **2 haqiqiy bug topildi**: `randrange` cheksiz sikl (1.6M chegara) va `population.py` noto'g'ri API; 64 MB paket chiqarilgan holda ishlaydi | `docs/BETA_STATUS.md` |
 | P1-16 | **Act I oxirigacha o'ynaladi** — besh xato tuzatildi | ✅ **gate o'tdi** | **978 test**; `v01 → v05` simulyatsiya orqali o'ynaldi, `act1_complete=true`; boss jangi **yutib bo'ladi**: `ticks=297 defeated=true boss_hp=0 player_hp=2 hits=15` (Python: 298 tick, aynan bir xil); topilgan **5 xato**: boss yaratilmagan, swing boss'ga yetmasdi, boss bir zarbadan keyin immun, 200 HP arifmetikada yutib bo'lmaydigan, `v03` uch fragmentdan bittasi qo'yilgan | `docs/verification/P1-16.md` |
+| P1-17 | **Windows `.exe`** — runner'da quriladi va Windows'da **ishga tushiriladi** | ✅ **gate o'tdi** | Run `49144438379`: `Export -> success`, **`Run the .exe on Windows -> success`**, `Publish -> success`; **104 565 976 bayt**, `MZ`+`PE\0\0`, `machine=0x8664`, `.pck` **ichida** (`GDPC` @ `0x29c3018`) — bitta fayl. Ikki to'siq aniqlandi: template host bloklangan **va** Linux binary'ni Windows template qilib bo'lmaydi (`Mismatching custom export template executable architecture: found "invalid"`). Qaytarish kanali: artifact ham, release asset ham bloklangan — `git push` ishlaydi, shuning uchun `build/windows-exe` branch'i | `docs/verification/P1-17.md`, `docs/BLOCKERS.md` B-15 |
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar

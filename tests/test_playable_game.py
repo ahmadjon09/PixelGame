@@ -256,6 +256,42 @@ def test_the_build_script_reports_readiness() -> None:
     assert "linux" in out and "windows" in out, out
     # `--check` reports; it never builds, so it is safe to run in CI.
     assert "exporting" not in out, out
+    # A host that cannot build Windows is not a broken checkout: the workflow owns it, and the
+    # report must say so whatever the engine situation is. The exit code is not asserted here
+    # because a machine with no Godot at all legitimately reports not-ready - that is a
+    # different question, answered by the engine tests. What must never appear again is
+    # "MISSING windows_*.exe ... download the templates", which sends someone to fetch 1.3 GB
+    # that still cannot produce an .exe.
+    assert "needs a windows runner" in out, out
+    assert "MISSING windows_" not in out, out
+
+
+def test_the_windows_build_lives_in_ci_and_runs_what_it_builds() -> None:
+    """The Windows binary comes from a runner, and the claim is backed by a real start.
+
+    Two things are easy to get wrong here and both have already happened:
+
+    * the workflow exports an `.exe` and nobody ever runs it, so a binary that does not boot
+      ships as "built";
+    * the binary is built but cannot reach the sandbox, so the branch has no file in it.
+
+    This checks the workflow, not the binary - CI runs the binary on Windows, which no local
+    test can do. What it can check is that the workflow still *does* run it and still
+    publishes it, because those are the steps a future edit would quietly drop.
+    """
+    workflow = REPO / ".github" / "workflows" / "windows-build.yml"
+    assert workflow.is_file(), "the Windows build has no workflow"
+    text = workflow.read_text(encoding="utf-8")
+    assert "windows-latest" in text, text
+    assert '"Windows Desktop"' in text, "the workflow must export the repository's own preset"
+    # The boot check: the .exe is started and its log inspected.
+    assert "Start-Process" in text, text
+    for marker in ("SPAWN", "PICKUPS", "GUARDIAN"):
+        assert marker in text, f"the Windows run does not verify {marker}"
+    # The channel back: an artifact cannot be downloaded into the sandbox, a commit can.
+    assert "build/windows-exe" in text, text
+    # The release tag spells the version with a hyphen; the project pin uses a dot.
+    assert "-stable" in text, "the workflow cannot build a release URL from a dotted pin"
 
 def test_the_build_script_can_export_a_running_binary() -> None:
     """A build is not a build until the thing it produced starts.
