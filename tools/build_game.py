@@ -93,7 +93,8 @@ def _editor_as_template(engine: Path, platform: str) -> bool:
     A cross-platform build needs that platform's real template, and no amount of patching
     makes one binary be another - so this returns False instead of failing halfway.
     """
-    return engine.is_file() and platform == HOST
+    # `engine` is None when no Godot binary is installed at all - a report, not a crash.
+    return engine is not None and engine.is_file() and platform == HOST
 
 
 def _template_instructions(missing: list[str]) -> str:

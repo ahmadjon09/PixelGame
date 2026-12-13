@@ -264,6 +264,7 @@ def test_the_build_script_can_export_a_running_binary() -> None:
     reads its data back, so this test exports, runs the binary, and makes it report what it
     loaded from `res://`. A pass here means a user who unzips the package can play.
     """
+    _engine()  # skip loudly when the binary is absent, as every other engine test does
     engine = REPO / "tools" / "build_game.py"
     out_dir = REPO / "build" / "linux"
     binary = out_dir / "AETHERFALL.x86_64"
