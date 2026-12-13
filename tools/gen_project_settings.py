@@ -61,6 +61,14 @@ def _godot_key(name: str) -> str:
         return special[name]
     if len(name) == 1 and name.isalpha():
         return str(ord(name.lower()))
+    if len(name) == 1 and name.isdigit():
+        # A digit maps to its ASCII code, exactly as a letter does: Godot's
+        # `KEY_1` is 0x31. Added with the dialogue branch keys, where "press 1" is
+        # the only way to pick a choice without a mouse.
+        return str(ord(name))
+    if name.startswith("KP_") and len(name) == 4 and name[3].isdigit():
+        # Keypad digits. Godot's KEY_KP_1 is 4194433; the nine keys are consecutive.
+        return str(4194433 + (int(name[3]) - 1))
     raise ValueError(f"no Godot mapping known for key {name!r}")
 
 
@@ -92,7 +100,7 @@ def render() -> str:
     lines.append('config/name="AETHERFALL"')
     lines.append('config/description="Echoes of the Shattered Heart"')
     lines.append('config/features=PackedStringArray("4.8", "GL Compatibility")')
-    lines.append("run/main_scene=\"res://scenes/main.tscn\"\n")
+    lines.append("run/main_scene=\"res://scenes/game.tscn\"\n")
 
     lines.append("[display]\n")
     lines.append(f"window/size/viewport_width={VIEWPORT_WIDTH}")

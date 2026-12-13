@@ -30,6 +30,15 @@ ACTIONS: dict[str, dict[str, object]] = {
     "quest_log": {"keys": ["L"], "deadzone": 0.5},
     "map": {"keys": ["M"], "deadzone": 0.5},
     "pause": {"keys": ["ESCAPE", "P"], "deadzone": 0.5},
+    # Dialogue branches. A conversation cannot be `advance`d past a choice - that is the
+    # rule that stops Mira's ending being skipped - so the player needs a way to say
+    # "the second one" without a mouse, and the HUD needs a key to promise.
+    "choice_1": {"keys": ["1", "KP_1"], "deadzone": 0.5},
+    "choice_2": {"keys": ["2", "KP_2"], "deadzone": 0.5},
+    "choice_3": {"keys": ["3", "KP_3"], "deadzone": 0.5},
+    # Restart after death. The simulation has no respawn rule on purpose - that is the
+    # caller's job - so the caller needs a key.
+    "restart": {"keys": ["R"], "deadzone": 0.5},
 }
 
 #: Collision layer numbers. 1-based because Godot's UI is 1-based.

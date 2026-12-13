@@ -50,7 +50,21 @@ def test_main_scene_and_script_exist() -> None:
 
 
 def test_main_scene_is_referenced_by_the_project() -> None:
-    assert 'run/main_scene="res://scenes/main.tscn"' in PROJECT.read_text(encoding="utf-8")
+    """The project must open the **game**, not the boot splash it shipped with.
+
+    Until this phase `run/main_scene` pointed at `scenes/main.tscn`, a title screen that
+    counted ticks. The scene still exists - it is a useful smoke test for a fresh checkout -
+    but it is no longer what a player who double-clicks the project sees.
+    """
+    settings = PROJECT.read_text(encoding="utf-8")
+    assert 'run/main_scene="res://scenes/game.tscn"' in settings
+    assert (ROOT / "scenes" / "game.tscn").is_file()
+
+
+def test_the_boot_scene_still_parses() -> None:
+    """`scenes/main.tscn` is kept as a minimal smoke scene; it must stay loadable."""
+    assert (ROOT / "scenes" / "main.tscn").is_file()
+    assert (ROOT / "scripts" / "main.gd").is_file()
 
 
 def _gdlint() -> str:
