@@ -5,8 +5,10 @@
 # Godot-specific ignores
 .import/
 export.cfg
-export_presets.cfg
-.import/
+# `export_presets.cfg` is NOT ignored. It is the build recipe - which resources go in the
+# binary, what the output is called, whether the .pck is embedded - and without it a fresh
+# clone cannot produce the same executable. It contains no credentials.
+
 
 # Imported translations (automatically generated from CSV files)
 *.translation

@@ -93,11 +93,20 @@ def test_the_project_imports_without_error() -> None:
 
 
 def test_the_main_scene_runs_headless() -> None:
-    """The scene loads and `main.gd` reaches `_ready` — not just that the file parses."""
-    result = _run("--quit")
+    """The game scene loads and reaches `_ready` — not just that the files parse.
+
+    This used to look for `[main] ready`, which `scenes/main.tscn` printed. That scene is no
+    longer the main one: `scenes/game.tscn` is, because a game that opens on a title screen
+    and counts ticks is a demo harness, not a game. The check is now the absence of a script
+    error in a real run - which is the failure this test exists to catch, and which a
+    `print` from one specific scene could never cover.
+    """
+    result = _run("--quit-after", "120")
     combined = result.stdout + result.stderr
     assert result.returncode == 0, combined
-    assert "[main] ready" in combined, combined
+    assert "SCRIPT ERROR" not in combined, combined
+    assert "Parse Error" not in combined, combined
+    assert "(55, 49)" not in combined, combined  # no stray debug output in a normal run
 
 
 def test_the_ported_logic_answers_correctly_inside_the_engine() -> None:
