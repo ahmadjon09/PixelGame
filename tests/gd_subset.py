@@ -168,7 +168,22 @@ class _GdArray(list):
         self.append_value(value)
 
     def append_value(self, value: object) -> None:
-        list.append(self, value)
+        list.append(self, _wrap_string(value))
+
+    def erase(self, value: object) -> None:
+        """`Array.erase` removes the first occurrence, and is a no-op when absent.
+
+        GDScript does *not* raise on a missing value, which is why the ports use `erase`
+        for "remove this id if it is there" rather than an index they had to find first.
+        """
+        for index, entry in enumerate(self):
+            if str(entry) == str(value):
+                list.pop(self, index)
+                return
+
+    def sort(self) -> None:
+        """`Array.sort`, in place. The ports sort `String` arrays, which is well defined."""
+        list.sort(self)
 
 
 class _GdDictionary(dict):
@@ -940,10 +955,16 @@ def _translate_statement(
         if not rest:
             return "return"
         if rest.startswith("{") and rest.endswith("}"):
-            return "return {" + ", ".join(
+            inner = _split_top_level(rest[1:-1])
+            # An empty literal is a dictionary in GDScript, and every port that returns one
+            # as a sentinel (an "invalid" objective, a missing lookup) calls `.is_empty()`
+            # or `.has()` on it. A bare Python `{}` has neither, so the wrap is not optional.
+            if not inner:
+                return "return _GdDictionary()"
+            return "return _GdDictionary({" + ", ".join(
                 f"{k.strip()}: {_expr(v, members, local, static_class)}"
-                for k, v in (p.split(":", 1) for p in _split_top_level(rest[1:-1]))
-            ) + "}"
+                for k, v in (p.split(":", 1) for p in inner)
+            ) + "})"
         return f"return {_expr_implicit(rest, members, local, static_class)}"
 
     return _expr_implicit(stmt, members, local, static_class)
@@ -997,6 +1018,13 @@ def _class_scope_expr(text: str) -> str:
             return f"_GdArray({out})"
         if re.match(r"^\[\s*\]$", stripped):
             return "_GdArray()"
+    # The same rule for a dictionary. `const KINDS: Dictionary = {"a": "b"}` binds a plain
+    # Python `dict`, and the port then calls `.has()` on it - which a GDScript Dictionary
+    # has and a Python dict does not. `{}` is already handled by `_rewrite_code`, so this
+    # only has to wrap a non-empty literal.
+    if stripped.startswith("{") and stripped.endswith("}") and not stripped.startswith("_GdDictionary("):
+        if _split_top_level(stripped[1:-1], ","):
+            return f"_GdDictionary({out})"
     return out
 
 
