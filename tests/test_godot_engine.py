@@ -451,3 +451,102 @@ def test_the_engine_inventory_stacks_and_removes(loot_probe_output: str) -> None
 def test_the_engine_refuses_a_full_inventory_atomically(loot_probe_output: str) -> None:
     """A partial add would be the worst outcome: the item vanishes and nothing says so."""
     assert "FULL|false|1" in loot_probe_output, loot_probe_output
+
+
+# -- P1-11: the quest chain, on the engine -----------------------------------
+
+#: The real Act I chain, from `data/quests/act1_verdant.json`.
+P1_11_CHAIN = ["v01_beacon", "v02_shards", "v03_map", "v04_guardian", "v05_binding"]
+
+#: The flags completing all five quests must set, from the Python reference.
+P1_11_FLAGS = [
+    "act1_complete", "guardian_defeated", "has_map", "has_three_shards",
+    "heart_fragment_1", "met_saro", "mira_map_found",
+]
+
+
+@pytest.fixture(scope="module")
+def quest_probe_output() -> str:
+    """Run the quest probe once: the chain, the boss seam, the guards, the save."""
+    if not any(c.is_file() for c in CANDIDATES) and not (
+        shutil.which("godot") or shutil.which("godot4")
+    ):
+        pytest.skip("Godot binary not installed — B-01 is open again")
+    probe = GODOT_HOME / "quest_probe.gd"
+    GODOT_HOME.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        "extends SceneTree\n"
+        "\n"
+        "func _init() -> void:\n"
+        "\tvar db := QuestDatabase.from_json("
+        'FileAccess.get_file_as_string("res://data/quests/act1_verdant.json"))\n'
+        '\tprint("DB|", db.is_valid(), "|", db.size())\n'
+        "\n"
+        "\tvar log := QuestLog.new()\n"
+        '\tlog.run_chain(db, ["v01_beacon", "v02_shards", "v03_map", "v04_guardian", '
+        '"v05_binding"])\n'
+        '\tprint("CHAIN|", log.to_dict()["completed"])\n'
+        '\tprint("FLAGS|", log.to_dict()["flags"])\n'
+        "\n"
+        "\t# The seam: the boss's death must move the story.\n"
+        "\tvar director := QuestDirector.new(db, QuestLog.new())\n"
+        '\tdirector.log.accept(db.find("v04_guardian"))\n'
+        '\tprint("BOSS_ONLY|", director.feed(["boss_defeated"], "boss_forest_guardian", 1))\n'
+        '\tprint("ARENA|", director.feed(["player_reached"], "guardian_arena", 1), '
+        '"|next=", director.log.active)\n'
+        "\n"
+        "\t# The double-grant guard.\n"
+        '\tprint("REGRANT|", director.log.complete(db.find("v04_guardian")))\n'
+        "\n"
+        "\t# A wrong save version is refused, not half-loaded.\n"
+        '\tvar bad := GameState.from_save({"version": 99, "quest_log": {}})\n'
+        '\tprint("BADSAVE|", bad.version)\n'
+        "\n"
+        "\tvar state := GameState.new(log)\n"
+        "\tvar restored := GameState.from_save(state.to_save())\n"
+        '\tprint("SAVE|", restored.version, "|", restored.quest_log.to_dict() '
+        "== log.to_dict())\n"
+        "\tquit()\n",
+        encoding="utf-8",
+    )
+    result = _run("-s", str(probe), timeout=180)
+    return result.stdout + result.stderr
+
+
+def test_the_engine_loads_the_quest_chain(quest_probe_output: str) -> None:
+    assert "Parse Error" not in quest_probe_output, quest_probe_output
+    assert "DB|true|5" in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_completes_the_whole_act_one_chain(quest_probe_output: str) -> None:
+    """All five quests, in order, on the engine - not through the translator."""
+    expected = "[" + ", ".join(f'"{q}"' for q in P1_11_CHAIN) + "]"
+    assert f"CHAIN|{expected}" in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_sets_the_story_flags(quest_probe_output: str) -> None:
+    expected = "[" + ", ".join(f'"{f}"' for f in P1_11_FLAGS) + "]"
+    assert f"FLAGS|{expected}" in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_advances_the_story_on_a_boss_kill(quest_probe_output: str) -> None:
+    """The defect `progress.py` was written to fix, checked on the engine.
+
+    The boss alone banks progress but does not finish the quest; the arena does, and the
+    next quest is accepted automatically.
+    """
+    assert "BOSS_ONLY|[]" in quest_probe_output, quest_probe_output
+    assert 'ARENA|["v04_guardian"]|next=["v05_binding"]' in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_refuses_a_second_reward(quest_probe_output: str) -> None:
+    """`complete` twice returns nothing, so the flags cannot be granted twice."""
+    assert "REGRANT|[]" in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_refuses_a_wrong_save_version(quest_probe_output: str) -> None:
+    assert "BADSAVE|0" in quest_probe_output, quest_probe_output
+
+
+def test_the_engine_round_trips_the_quest_save(quest_probe_output: str) -> None:
+    assert "SAVE|1|true" in quest_probe_output, quest_probe_output
