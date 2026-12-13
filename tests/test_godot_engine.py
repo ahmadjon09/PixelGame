@@ -550,3 +550,196 @@ def test_the_engine_refuses_a_wrong_save_version(quest_probe_output: str) -> Non
 
 def test_the_engine_round_trips_the_quest_save(quest_probe_output: str) -> None:
     assert "SAVE|1|true" in quest_probe_output, quest_probe_output
+
+
+# -- P1-12: NPCs, dialogue and triggers, on the engine ------------------------
+
+#: The Act I start, run by the engine from the real content files. Every row is a value the
+#: Python reference produced for the same script; they are literals so a change in either
+#: implementation shows up as a mismatch rather than as two mistakes agreeing.
+P1_12_GATE = "reached_verdant_gate"
+P1_12_TALK = "talked_to_npc_saro"
+P1_12_BEACON = "reached_beacon_panel"
+P1_12_COMPLETE = "quest_completed_v01_beacon"
+P1_12_FLAGS = ["has_map", "met_saro"]
+P1_12_NEXT = ["v02_shards"]
+P1_12_NEAREST = "npc_saro"
+P1_12_MIRA_LINES = 8
+P1_12_SARO_LINES = 7
+
+
+def _story_probe() -> str:
+    """The Act I opening, in the engine, from the shipped data files.
+
+    A player walks to the gate, talks to Saro until his tree ends, then walks to the beacon.
+    Nothing is fed by hand: every quest event here is produced by a trigger or a
+    conversation. The probe prints the three events, the completed list, the flags, the
+    next quest and two negative cases.
+    """
+    return (
+        "extends SceneTree\n"
+        "\n"
+        "func _walk(sim: Sim, tx: int, ty: int) -> Array:\n"
+        "\tsim.player.pos = Vector2i(tx * 16000 + 8000, ty * 16000 + 8000)\n"
+        "\treturn sim.step(Intent.new())\n"
+        "\n"
+        "func _anchors() -> Array:\n"
+        "\tvar raw := [\n"
+        '\t\t["verdant_gate", 18, 60, 3],\n'
+        '\t\t["beacon_panel", 55, 49, 2],\n'
+        '\t\t["village_clearing", 55, 55, 7],\n'
+        '\t\t["mira_workshop", 40, 70, 4],\n'
+        "\t]\n"
+        "\tvar out: Array = []\n"
+        "\tfor row in raw:\n"
+        '\t\tout.append({"id": row[0], "tile_x": row[1], "tile_y": row[2],'
+        ' "radius": row[3]})\n'
+        "\treturn out\n"
+        "\n"
+        "func _init() -> void:\n"
+        '\tvar text := FileAccess.get_file_as_string('
+        '"res://data/quests/act1_verdant.json")\n'
+        "\tvar quests := QuestDatabase.from_json(text)\n"
+        "\tvar sim := Sim.new(World.new(100, 100))\n"
+        "\tsim.director = QuestDirector.new(quests, QuestLog.new())\n"
+        "\tsim.triggers = TriggerMap.from_anchors(_anchors())\n"
+        "\tsim.npcs = NpcRoster.new()\n"
+        '\tsim.npcs.add(Npc.new("npc_saro", "npc_saro_act1",'
+        ' Vector2i(888000, 888000), "Saro"))\n'
+        '\tsim.npcs.add(Npc.new("npc_mira", "npc_mira_act1",'
+        ' Vector2i(648000, 1128000), "Mira"))\n'
+        '\tfor stem in ["npc_saro_act1", "npc_mira_act1"]:\n'
+        '\t\tsim.dialogue_trees[stem] = DialogueTree.from_json('
+        '\n\t\t\tFileAccess.get_file_as_string("res://data/dialogue/" + stem + ".json"))\n'
+        "\tsim.director.log.accept(quests.find(\"v01_beacon\"))\n"
+        "\n"
+        '\tprint("GATE|", _walk(sim, 18, 60))\n'
+        "\n"
+        "\t# Nobody is next to the gate, so interact must miss rather than guess.\n"
+        '\tprint("MISS|", sim.step(Intent.new(0, 0, ["interact"])))\n'
+        "\n"
+        "\tvar saro: Npc = sim.npcs.find(\"npc_saro\")\n"
+        '\tprint("NEAREST|", sim.npcs.nearest(Vector2i(saro.pos.x + 1000,'
+        " saro.pos.y)).id)\n"
+        '\tprint("IN_RANGE|", saro.in_range(Vector2i(saro.pos.x + 1000, saro.pos.y)),'
+        ' "|", saro.in_range(Vector2i(saro.pos.x + 40000, saro.pos.y)))\n'
+        "\tsim.player.pos = Vector2i(saro.pos.x + 1000, saro.pos.y)\n"
+        '\tprint("TALK|", sim.step(Intent.new(0, 0, ["interact"])))\n'
+        "\n"
+        "\t# Walk Saro's tree to the end, choosing the first option each time.\n"
+        "\tvar d: DialogueTree = sim.dialogue\n"
+        '\tvar seen_ids: Array[String] = []\n'
+        "\twhile not d.finished:\n"
+        "\t\td.advance()\n"
+        "\t\tif d.finished:\n"
+        "\t\t\tbreak\n"
+        "\t\tvar choices: Array = d.visible_choices()\n"
+        "\t\tif choices.is_empty():\n"
+        "\t\t\tcontinue\n"
+        '\t\tseen_ids.append(choices[0]["id"])\n'
+        '\t\td.choose(choices[0]["id"])\n'
+        '\tprint("LINE|", d.completed_event(), "|", sim.talking_to)\n'
+        '\tprint("TALK_STEP|", sim.step(Intent.new()))\n'
+        '\tprint("CLOSED|", sim.dialogue == null, "|", sim.talking_to)\n'
+        "\n"
+        '\tprint("BEACON|", _walk(sim, 55, 49))\n'
+        '\tprint("DONE|", sim.director.log.to_dict()["completed"])\n'
+        '\tprint("FLAGS|", sim.director.log.to_dict()["flags"])\n'
+        '\tprint("NEXT|", sim.director.log.active)\n'
+        "\n"
+        "\t# A gated ending must stay shut with its flags unset.\n"
+        '\tvar mira := DialogueTree.from_json(FileAccess.get_file_as_string('
+        '"res://data/dialogue/npc_mira_act1.json"))\n'
+        '\tmira.begin({})\n'
+        "\tvar offered: Array = []\n"
+        "\tfor _i in 20:\n"
+        "\t\tif mira.finished:\n"
+        "\t\t\tbreak\n"
+        "\t\tmira.advance()\n"
+        "\t\tvar c: Array = mira.visible_choices()\n"
+        "\t\tfor pick in c:\n"
+        '\t\t\toffered.append(pick["id"])\n'
+        "\t\tif not c.is_empty():\n"
+        '\t\t\tmira.choose(c[0]["id"])\n'
+        '\tprint("GATED_SEEN|", mira.seen.has("final_choice"))\n'
+        '\tprint("GATED_OFFERED|", offered.has("open_the_map"))\n'
+        '\tprint("TREE_LINES|", sim.dialogue_trees["npc_saro_act1"].lines.size(), "|",'
+        ' sim.dialogue_trees["npc_mira_act1"].lines.size())\n'
+        "\tquit()\n"
+    )
+
+
+@pytest.fixture(scope="module")
+def story_probe_output() -> str:
+    if not any(c.is_file() for c in CANDIDATES) and not (
+        shutil.which("godot") or shutil.which("godot4")
+    ):
+        pytest.skip("Godot binary not installed — B-01 is open again")
+    probe = GODOT_HOME / "story_probe.gd"
+    GODOT_HOME.mkdir(parents=True, exist_ok=True)
+    probe.write_text(_story_probe(), encoding="utf-8")
+    result = _run("-s", str(probe), timeout=300)
+    return result.stdout + result.stderr
+
+
+def test_the_story_probe_parses_and_runs(story_probe_output: str) -> None:
+    out = story_probe_output
+    assert "Parse Error" not in out, out
+    assert "SCRIPT ERROR" not in out, out
+    assert "NEAREST|npc_saro" in out, out
+
+
+def test_the_engine_fires_a_trigger_from_a_real_anchor(story_probe_output: str) -> None:
+    out = story_probe_output
+    assert f'GATE|["{P1_12_GATE}"]' in out, out
+
+
+def test_the_engine_misses_when_nobody_is_in_reach(story_probe_output: str) -> None:
+    """A button that does nothing must say so, and must not open a phantom conversation."""
+    out = story_probe_output
+    assert 'MISS|["interacted_with_nothing"]' in out, out
+    assert "IN_RANGE|true|false" in out, out
+
+
+def test_the_engine_opens_and_finishes_saro(story_probe_output: str) -> None:
+    out = story_probe_output
+    # Saro stands in the village clearing, so arriving at him also fires that zone. Both
+    # events are correct; the test asked for the talk one alone.
+    assert f'TALK|["{P1_12_TALK}", "reached_village_clearing"]' in out, out
+    assert "LINE|talked_to|npc_saro" in out, out
+
+
+def test_the_engine_closes_the_conversation_after_reporting_it(story_probe_output: str) -> None:
+    """The bug this phase found: `talked_to` was re-fed on every tick it stayed open."""
+    out = story_probe_output
+    assert "CLOSED|true|" in out, out
+    assert "TALK_STEP|[]" in out.replace("\\n", ""), out
+
+
+def test_the_engine_completes_the_first_quest_from_its_own_events(
+    story_probe_output: str,
+) -> None:
+    """The claim of P1-12 on real hardware.
+
+    Walk, talk, walk. No event is fed by hand, and `v01_beacon` still completes - which was
+    impossible before this phase, when `_interact` appended a string and checked nothing.
+    """
+    out = story_probe_output
+    assert f'BEACON|["{P1_12_BEACON}", "{P1_12_COMPLETE}"]' in out, out
+    assert f'DONE|["v01_beacon"]' in out, out
+    flags = "[" + ", ".join(f'"{f}"' for f in P1_12_FLAGS) + "]"
+    assert f"FLAGS|{flags}" in out, out
+    next_q = "[" + ", ".join(f'"{q}"' for q in P1_12_NEXT) + "]"
+    assert f"NEXT|{next_q}" in out, out
+
+
+def test_the_engine_keeps_a_gated_ending_shut(story_probe_output: str) -> None:
+    """BUG-006, on the engine: the ending's choices are not offered and it is not seen."""
+    out = story_probe_output
+    assert "GATED_SEEN|false" in out, out
+    assert "GATED_OFFERED|false" in out, out
+
+
+def test_the_engine_loads_both_real_dialogue_trees(story_probe_output: str) -> None:
+    out = story_probe_output
+    assert f"TREE_LINES|{P1_12_SARO_LINES}|{P1_12_MIRA_LINES}" in out, out

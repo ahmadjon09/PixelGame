@@ -71,8 +71,9 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-09 | `sim` yadrosi: harakat, kolliziya, dash/sprint, jang, o'lim/jasad | ✅ **gate o'tdi** | **29 parity + 9 engine testi**; 10/12 mutant (2 ekvivalent); **engine hash = Python hash**; 3 yashirin xato topildi | `docs/verification/P1-09.md` |
 | P1-10 | `PortableRng`, content, inventory, loot | ✅ **gate o'tdi** | **27 rng + 33 parity + 8 yangi engine testi**; **17/17 mutant**; seed 5 = `[87,49,31,16,94,94,30,52]` Python **va** Godot'da; **spec'dagi haqiqiy xato topildi** (48 item yo'qolardi) | `docs/verification/P1-10.md` |
 | P1-11 | Quest zanjiri: content, log, director — **hikoya uzilishi yopildi** | ✅ **gate o'tdi** | **43 parity + 7 engine testi**; **17/18 mutant** (1 ekvivalent, hujjatlashtirilgan); **haqiqiy Act I** (`v01_beacon`→`v05_binding`) engine'da va Python'da bir xil; boss o'limi hikoyani ilgarilatadi | `docs/verification/P1-11.md` |
+| P1-12 | NPC, dialog, trigger — **hikoya uzilishi boshidan oxirigacha yopildi** | ✅ **gate o'tdi** | **34 parity + 14 yangi engine testi**; **7/7 mutant**; **haqiqiy pipeline**: yurish→gaplashish→yurish `v01_beacon`ni o'zi tugatadi; **5 xato topildi** (200 km interact radiusi, quest tugamasligi, `talked_to` har tick, `visible_choices` xatosi, shim `clear`) | `docs/verification/P1-12.md` |
 
-**Har bir qator:** `python -m pytest` → **877 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
+**Har bir qator:** `python -m pytest` → **925 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar

@@ -200,10 +200,24 @@ class _GdDictionary(dict):
         self.extend(_wrap_string(v) for v in other)
 
     def clear(self) -> None:
-        list.clear(self)
+        """`Dictionary.clear` empties in place.
 
-    def duplicate(self) -> "_GdArray":
-        return _GdArray(self)
+        This class inherited `list.clear`, which raises `TypeError: descriptor 'clear' for
+        'list' objects doesn't apply to a '_GdDictionary'`. Nothing in the ports called it
+        until `TriggerMap.from_anchors` started clearing a half-built map on a duplicate
+        anchor id - so the failure was a shim bug, not a port bug.
+        """
+        dict.clear(self)
+
+    def duplicate(self) -> "_GdDictionary":
+        """A copy of the same *type*.
+
+        This class used to inherit an `_GdArray`-returning `duplicate`, so
+        `flags = flags.duplicate()` silently turned a dictionary into an array and the
+        next `flags.has(...)` raised. Both `_GdArray` and `_GdDictionary` define
+        `duplicate`, and neither may return the other.
+        """
+        return _GdDictionary(self)
 
     def pop_back(self):
         return self.pop()
@@ -216,6 +230,18 @@ class _GdDictionary(dict):
 
     def values(self):  # type: ignore[override]
         return list(super().values())
+
+    def erase(self, key: object) -> None:
+        """`Dictionary.erase` removes the entry, and is a no-op when the key is absent.
+
+        The ports rely on the no-op: `TriggerZone.enter` erases a body that walked out of
+        the zone without checking whether it was ever in it, because a body can be outside
+        on its very first tick.
+        """
+        self.pop(key, None)
+
+    def sort(self) -> None:
+        pass  # Dictionaries are unordered in the ways the ports rely on; keys() is sorted by callers.
 
 
 class _GdStringBase(str):
@@ -235,6 +261,13 @@ class _GdStringBase(str):
 
     def contains(self, needle: str) -> bool:
         return str(needle) in self
+
+    def begins_with(self, prefix: str) -> bool:
+        """`String.begins_with(prefix)` - the engine's spelling of `startswith`."""
+        return str(self).startswith(str(prefix))
+
+    def ends_with(self, suffix: str) -> bool:
+        return str(self).endswith(str(suffix))
 
     def unicode_at(self, index: int) -> int:
         """`String.unicode_at(i)`: the code point at an index, or -1 when out of range."""

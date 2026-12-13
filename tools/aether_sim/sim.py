@@ -260,6 +260,14 @@ class Sim:
         dialogue_event = self.dialogue.completed_event() if self.dialogue is not None else None
         if dialogue_event:
             feed.append((dialogue_event, self.dialogue.npc_target(), 1))  # type: ignore[union-attr]
+            # Report the conversation exactly once, then close it. `completed_event`
+            # returns "talked_to" for as long as `finished` stays true, so every tick the
+            # conversation stayed open re-fed the same event. `progress_objective` clamps,
+            # which is why nothing broke - but it meant a finished conversation silently
+            # satisfied a *later* `talk_to` objective that happened to match the target,
+            # because the log was still active by then.
+            self.dialogue = None
+            self.talking_to = None
 
         for event, target, amount in feed:
             completed = self.director.feed([event], target=target, amount=amount)  # type: ignore[attr-defined]
