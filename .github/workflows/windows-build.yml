@@ -24,7 +24,10 @@ name: Windows build
 on:
   workflow_dispatch:
   push:
-    branches: ["arena/**"]
+    # `main` as well as the working branches: a merge is exactly when the published .exe
+    # stops matching the source, and a build that only ever happens before a merge leaves
+    # the branch people download from one commit behind without saying so.
+    branches: [main, "arena/**"]
     paths:
       - "data/**"
       - "scripts/**"
