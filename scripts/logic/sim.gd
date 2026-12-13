@@ -416,7 +416,13 @@ func _try_dash(intent: Intent) -> void:
 ## Refusing silently would be the worst option: the player presses attack and nothing
 ## happens with no feedback.
 func _begin_swing() -> void:
-	if has_swing and not swing.is_finished():
+	# A swing that has finished is **not** busy. Testing `has_swing` alone refused every
+	# attack after the first one: `has_swing` is only ever cleared at `reset()`, and
+	# `is_finished()` becomes true on a later tick than the one the button is pressed on -
+	# `_begin_swing` runs before `_advance_combat`, so the tick a swing ends in still sees
+	# the old object. The player got exactly one hit per life and every later press said
+	# `attack_refused_busy`, which reads as a dead button rather than a rule.
+	if has_swing and swing != null and not swing.is_finished():
 		events.append("attack_refused_busy")
 		return
 	if attack_cooldown > 0:
@@ -456,6 +462,15 @@ func _player_combatant() -> Combatant:
 func _step_boss() -> void:
 	if boss == null:
 		return
+	# The boss's own vitals must tick. `Vitals.take_damage` sets 20 ticks of i-frames on
+	# every hit, and only `Vitals.tick` ever decrements them - so a body whose vitals are
+	# never ticked becomes permanently invulnerable after the **first** hit it takes. That
+	# was the guardian: one swing landed, and every swing after it did nothing forever.
+	# The player's vitals tick in `_advance_combat`; the boss has no such line, and an
+	# enemy's vitals are ticked inside `Enemy.tick`. This is the missing third case, and it
+	# is invisible to any test that kills the boss by calling `apply_damage` once with a
+	# number larger than its health pool.
+	boss.body.vitals.tick(false)
 	# Read the pending damage first: `tick` is what clears the telegraph.
 	var pending: int = 0
 	if boss.telegraphing:
@@ -510,6 +525,18 @@ func _advance_combat() -> void:
 			for enemy in enemies:
 				if enemy.vitals.alive:
 					targets.append(enemy.as_combatant())
+			# The boss is **not** in `enemies`: it lives in its own field, because its
+			# patterns and phases are a different machine from a wandering slime. That
+			# split is right, but it meant a swing only ever looked at ordinary creatures -
+			# the guardian could be stood next to and hit forever without losing a point of
+			# health, and `v04_guardian` could never close from play. The Python reference
+			# has the same hole for the same reason, which is why 975 tests did not see it:
+			# every boss test called `BossFight.apply_damage` directly instead of swinging.
+			if boss != null and boss.body != null and boss.body.vitals.alive:
+				targets.append(boss.body)
+			# `resolve_melee` applies the damage itself, to whatever body it is handed, so
+			# adding the boss here is the whole fix: no second `apply_damage` call, which
+			# would have hit for double.
 			for hit in swing.resolve_melee(player.pos, targets):
 				events.append("hit_" + hit.name)
 

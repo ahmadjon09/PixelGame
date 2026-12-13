@@ -1,6 +1,6 @@
 # AETHERFALL — beta holati
 
-**Sana:** 2026-12-13 · **Engine:** Godot 4.8-stable · **Testlar:** 975 passed · **Build:** `dist/AETHERFALL-linux.zip` (64 MB)
+**Sana:** 2026-12-13 · **Engine:** Godot 4.8-stable · **Testlar:** 978 passed · **Build:** `dist/AETHERFALL-linux.zip` (64 MB)
 
 Bu hujjat o'yinning **hozirgi holatini** bir joyda aytadi: nima ishlaydi, nima yo'q, nima
 buzilgan. Har da'vo haqiqiy yurgizishdan olingan — taxmin emas.
@@ -13,8 +13,11 @@ O'yin **o'ynaladi**. Yurasiz, dushmanlar bilan jang qilasiz, ikki NPC bilan gapl
 uchta questni tugatasiz, bossni o'ldirasiz va HUD hammasini ko'rsatadi. Beta paket Linux'da
 ishlaydi. **Windows `.exe` yo'q** — sababi pastda.
 
-Birinchi questdan bossgacha bo'lgan zanjir **to'liq o'ynaladi**. Ammo `v03_map` va
-`v05_binding` — oxirgi ikki quest — hikoyani oxirigacha yetkazmaydi (pastda "Buzilgan").
+**Act I to'liq o'ynaladi: v01 → v02 → v03 → v04 → v05**, `act1_complete=true` bilan tugaydi.
+Besh quest, boss jangi, Mira'ning yakuniy tanlovi — hammasi simulyatsiya orqali o'ynalgan.
+
+Bu P1-16 da qo'lga kiritildi: beta'ning oldingi versiyasida act **tugamasdi**, va buning
+sababi **beshta alohida xato** edi.
 
 ---
 
@@ -38,28 +41,40 @@ Birinchi questdan bossgacha bo'lgan zanjir **to'liq o'ynaladi**. Ammo `v03_map` 
 
 ## Buzilgan yoki yo'q
 
-### 1. `v03_map` tugamaydi — **jiddiy**
+### 1. ~~`v03_map` tugamaydi~~ — **TUZATILDI (P1-16)**
 
-Quest ikki objective talab qiladi:
+Uch sabab bor edi, uchalasi ham tuzatildi:
 
-```
-talk_to  npc_mira
-collect  map_fragment_mira
-```
+- Quest `collect map_fragment_mira` **amount 3** talab qiladi, sahnada **1** dona turardi.
+  Endi 3 dona qo'yiladi (`ITEM_PLACEMENTS`).
+- Mira dialogi `talked_to` ni keyingi tick'da yuboradi — bu ishlaydi, lekin bitta tick kutish
+  kerak. Probe buni hisobga olmagan edi.
+- `v04` va `v05` orasidagi o'tish `guardian_defeated` flag'iga bog'liq — boss o'lmagani
+  uchun u hech qachon o'rnatilmagan.
 
-`QuestDirector.feed()` **bir chaqiriqda bitta target** ko'radi. Mira bilan gaplashish bitta
-tick'da, fragment yig'ish boshqa tick'da bo'ladi — ya'ni **tabiiy o'yinda ishlashi kerak**.
-Lekin probe'da Mira dialogi `talked_to` ni yubormadi, chunki dialog `dialogue_finished`
-eventini beradi va u `talk_to` ga map qilinadi — bu ham bitta tick.
+**Tasdiqlangan:** `V03|completed=["v01_beacon", "v02_shards", "v03_map"]|active=["v04_guardian"]`
 
-**Aniqlanmagan:** real o'yinda Mira dialogi tugagach fragment yig'ilsa, quest tugaydimi?
-Buni qo'lda o'ynab tekshirish kerak. Men buni beta'da **"ma'lum bo'shliq"** deb yozdim, chunki
-isbotlamadim.
+### 2. ~~`v05_binding` — Act I oxiri~~ — **TUZATILDI (P1-16)**
 
-### 2. `v05_binding` — Act I oxiri
+`v05` ikkita objective talab qiladi: beaconga qaytish + Mira bilan gaplashish. Mira dialogining
+`final_choice` cho'qqisi `guardian_defeated` + `mira_map_found` flag'larini talab qiladi.
+Boss o'lmagani uchun `final_choice` hech qachon ochilmagan.
 
-Ikkita objective: beaconga qaytish + Mira bilan gaplashish. Mira dialogining oxirgi cho'qqisi
-(`final_choice`) P1-12 da tuzatilgan, lekin **beta build'da o'ynab tekshirilmagan**.
+**Tasdiqlangan:** `FINAL_FLAGS|act1_complete=true`, `V05|completed=[v01..v05]|active=[]`
+
+#### Boss jangi — uchta alohida xato
+
+1. **Boss yaratilmagan.** `game.gd` `sim.boss` ni **chizardi**, lekin hech qachon
+   yaratmasdi. Arenada halqa bor edi, qo'riqchi yo'q.
+2. **Swing boss'ga yetmasdi.** `targets` faqat `enemies` dan olinardi; boss alohida
+   maydonda yashaydi.
+3. **Boss bir zarbadan keyin abadiy immunitet olardi.** `take_damage` 20 tick i-frames
+   beradi, lekin `Vitals.tick` **hech qachon** chaqirilmagan — i-frames kamaymaydi.
+4. **Jang arifmetikada yutib bo'lmaydigan edi.** 200 HP boss = 25 zarba × 21 tick = 525
+   tick; o'yinchi 464 tickda o'ladi. Boss 120 HP ga tushirildi: 15 zarba, 297 tick.
+
+**Natija:** `RESULT|ticks=297 defeated=true boss_hp=0 player_hp=2 hits=15` — o'yinchi jangni
+**yutadi**, lekin dodge qilmasa 2 HP bilan.
 
 ### 3. Loot yo'q
 
@@ -87,8 +102,8 @@ ni bloklaydi. Editor binary Windows `.exe` ga aylana olmaydi. `tools/build_game.
 
 ## Bu sessiyada topilgan ikkita haqiqiy bug
 
-Ikkalasi ham **Python reference'da ham** bor edi — ya'ni 975 test o'tib ketgan, chunki hech
-kim `populate()` ni to'liq dunyoda chaqirmagan.
+Ikkalasi ham **Python reference'da ham** bor edi — ya'ni o'sha paytdagi butun test to'plami o'tib ketgan, chunki hech kim
+`populate()` ni to'liq dunyoda chaqirmagan.
 
 ### Bug 1 — `randrange` cheksiz sikl (KRITIK)
 

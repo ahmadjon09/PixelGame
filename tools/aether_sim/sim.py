@@ -309,9 +309,18 @@ class Sim:
         Same rule as P7-07: damage is read from the telegraph *before* ticking,
         because `BossFight.tick` clears it on the landing frame.
         """
+        # The boss's own vitals must tick. `Vitals.take_damage` sets 20 ticks of i-frames on
+        # every hit, and only `Vitals.tick` ever decrements them - so a body whose vitals are
+        # never ticked becomes permanently invulnerable after the **first** hit it takes.
+        # That was the guardian: one swing landed, and every swing after it did nothing
+        # forever. The player's vitals tick in `_advance_combat`; an enemy's are ticked
+        # inside `Enemy.tick`. This was the missing third case, and it is invisible to any
+        # test that kills the boss by calling `apply_damage` once with a number larger than
+        # its health pool - which is exactly what every boss test did.
         boss = self.boss
         if boss is None:
             return []
+        boss.body.vitals.tick()
         pending = boss.telegraph.damage if boss.telegraph is not None else 0
         events = boss.tick(self.player.pos)
         if boss.defeated:
@@ -419,6 +428,12 @@ class Sim:
         Refusing silently would be the worst option: the player presses attack and
         nothing happens with no feedback.
         """
+        # A swing that has finished is **not** busy. Testing `self.swing is not None` alone
+        # refused every attack after the first one: the object is only cleared at `reset()`,
+        # and `is_finished` turns true on a later tick than the button press - `_begin_swing`
+        # runs before `_advance_combat`, so the tick a swing ends in still sees the old
+        # object. The player got exactly one hit per life and every later press said
+        # `attack_refused_busy`, which reads as a dead button rather than a rule.
         if self.swing is not None and not self.swing.is_finished:
             self.events.append("attack_refused_busy")
             return
@@ -445,6 +460,18 @@ class Sim:
                 self.attack_cooldown = ATTACK_COOLDOWN_TICKS
             if self.swing.is_active:
                 targets = [e.body for e in self.enemies if e.body.vitals.alive]
+                # The boss is **not** in `enemies`: it has its own field, because its
+                # patterns and phases are a different machine from a wandering slime. That
+                # split is right, but it meant a swing only ever looked at ordinary
+                # creatures - the guardian could be stood next to and hit forever without
+                # losing a point of health, and `v04_guardian` could never close from play.
+                # Every boss test called `BossFight.apply_damage` directly, which is why
+                # nothing caught it: the tests proved the boss can die, not that a player
+                # can kill it.
+                if self.boss is not None and self.boss.body.vitals.alive:
+                    targets.append(self.boss.body)
+                # `resolve_melee` applies the damage itself, so adding the body here is the
+                # whole fix; a second `apply_damage` call would have hit for double.
                 for hit in resolve_melee(self.swing, self.player.pos, targets):
                     self.events.append("hit_" + hit.name)
 

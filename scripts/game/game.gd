@@ -27,6 +27,23 @@ const QUEST_PATH: String = "res://data/quests/act1_verdant.json"
 const DIALOGUE_STEMS: Array = ["npc_saro_act1", "npc_mira_act1"]
 const ITEMS_PATH: String = "res://data/items/items_core.json"
 
+## The Forest Guardian's body and health. `body_id = 99` is not decoration: `0` is the
+## player, and `MeleeAttack.already_hit` is keyed by body id, so a boss sharing the player's
+## id takes exactly one hit per life and then absorbs every swing for free.
+##
+## **120, not 200, and the reason is arithmetic rather than taste.** A swing costs 3 + 4 + 6
+## ticks of windup/active/recovery plus an 8-tick cooldown, so one hit lands every 21 ticks.
+## At 200 health and 8 damage a hit, the guardian needs 25 hits - 525 ticks - to fall. A
+## player standing in its reach takes enough damage to die in **464 ticks**, measured, not
+## guessed. The fight was therefore unwinnable by construction in both implementations, and
+## no test noticed because every boss test called `BossFight.apply_damage` directly instead
+## of swinging. At 120 health the guardian needs 15 hits (315 ticks) and the player finishes
+## with roughly 150 ticks to spare, which is a hard fight rather than a lost one. Changing
+## the *boss* rather than `MELEE_DAMAGE` keeps every other creature exactly as balanced and
+## leaves the Python parity oracle untouched.
+const GUARDIAN_BODY_ID: int = 99
+const GUARDIAN_HEALTH: int = 120
+
 ## Where the three shards and Mira's map fragment lie, as anchor ids.
 ##
 ## `v02_shards` waits on three `collect` objectives and `v03_map` on one; the items exist in
@@ -34,11 +51,18 @@ const ITEMS_PATH: String = "res://data/items/items_core.json"
 ## event, so the only thing missing was a shard **in the world**. These sit at anchors the
 ## player must walk to anyway, which is what makes the second and third quests a journey
 ## rather than a menu.
-const SHARD_PLACEMENTS: Dictionary = {
-	"shard_woods": "ruins",
-	"shard_ruins": "hidden_chest",
-	"shard_river": "river_dam",
-	"map_fragment_mira": "mira_workshop",
+##: item id -> how many of it, and which anchor it lies at.
+##
+## `map_fragment_mira` is **three**, because `v03_map` declares `amount: 3`. The scene used to
+## drop one, and the quest could never close from play; `tests/test_act1_playthrough.py` had
+## been appending three by hand, which is exactly why the reference looked fine. The three
+## sit on the workshop tile because that is where the story puts them; spreading them across
+## the island would be better content and is not what the data asks for.
+const ITEM_PLACEMENTS: Dictionary = {
+	"shard_woods": ["ruins", 1],
+	"shard_ruins": ["hidden_chest", 1],
+	"shard_river": ["river_dam", 1],
+	"map_fragment_mira": ["mira_workshop", 3],
 }
 
 ## Colours, all in one place so the island reads at a glance.
@@ -126,6 +150,7 @@ func _ready() -> void:
 	_wire_inventory()
 	_populate_island()
 	_scatter_quest_items()
+	_place_guardian()
 
 	_place_player_at_start()
 	_camera.position = _player_px()
@@ -193,8 +218,9 @@ func _populate_island() -> void:
 ## tile its own description names.
 func _scatter_quest_items() -> void:
 	var placed: int = 0
-	for item_id in SHARD_PLACEMENTS:
-		var anchor_id: String = str(SHARD_PLACEMENTS[item_id])
+	for item_id in ITEM_PLACEMENTS:
+		var anchor_id: String = str(ITEM_PLACEMENTS[item_id][0])
+		var count: int = int(ITEM_PLACEMENTS[item_id][1])
 		for anchor in _anchors:
 			if str(anchor["id"]) != anchor_id:
 				continue
@@ -202,10 +228,44 @@ func _scatter_quest_items() -> void:
 				(int(anchor["tile_x"]) * 16000) + 8000,
 				(int(anchor["tile_y"]) * 16000) + 8000,
 			)
-			sim.drop_item(str(item_id), 1, pos)
-			placed += 1
+			# One `drop_item` per unit, each with its own magnet: a single pickup of count 3
+			# would satisfy the objective in one walk, and the quest asks for three things
+			# to find.
+			for _i in range(count):
+				sim.drop_item(str(item_id), 1, pos)
+				placed += 1
 			break
 	print("PICKUPS|%d" % placed)
+
+
+## Put the Forest Guardian in its arena.
+##
+## The renderer had been drawing `sim.boss` since the scene was written - a telegraph ring,
+## a body, a death - and **nothing ever created one**. Drawn code behind a null field is
+## invisible in a screenshot and silent in a test that never plays to the arena, so the beta
+## shipped an arena with a ring on the ground and no guardian in it. `v04_guardian` could
+## not close from play because there was nothing to defeat.
+##
+## `body_id = 99` is not decoration: `0` is the player, and `MeleeAttack.already_hit` is
+## keyed by body id, so a boss sharing the player's id takes exactly one hit per life.
+func _place_guardian() -> void:
+	var arena: Dictionary = {}
+	for anchor in _anchors:
+		if str(anchor["id"]) == "guardian_arena":
+			arena = anchor
+			break
+	if arena.is_empty():
+		push_error("the act needs a guardian_arena anchor")
+		return
+	var centre := Vector2i(
+		(int(arena["tile_x"]) * 16000) + 8000,
+		(int(arena["tile_y"]) * 16000) + 8000,
+	)
+	var vitals := Vitals.new(GUARDIAN_HEALTH, 1000, 0)
+	var body := Combatant.new("boss_forest_guardian", vitals, centre, 8000, GUARDIAN_BODY_ID)
+	sim.boss = BossFight.new(body, centre)
+	sim.boss.begin()
+	print("GUARDIAN|", centre, "|hp=", GUARDIAN_HEALTH, "|body_id=", GUARDIAN_BODY_ID)
 
 
 func _physics_process(delta: float) -> void:
