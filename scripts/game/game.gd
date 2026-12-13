@@ -25,6 +25,21 @@ const TICK_RATE: int = 60
 const WORLD_PATH: String = "res://data/worlds/verdant_wilds.json"
 const QUEST_PATH: String = "res://data/quests/act1_verdant.json"
 const DIALOGUE_STEMS: Array = ["npc_saro_act1", "npc_mira_act1"]
+const ITEMS_PATH: String = "res://data/items/items_core.json"
+
+## Where the three shards and Mira's map fragment lie, as anchor ids.
+##
+## `v02_shards` waits on three `collect` objectives and `v03_map` on one; the items exist in
+## `items_core.json` and the director already turns `picked_up_<item>` into a `collected`
+## event, so the only thing missing was a shard **in the world**. These sit at anchors the
+## player must walk to anyway, which is what makes the second and third quests a journey
+## rather than a menu.
+const SHARD_PLACEMENTS: Dictionary = {
+	"shard_woods": "ruins",
+	"shard_ruins": "hidden_chest",
+	"shard_river": "river_dam",
+	"map_fragment_mira": "mira_workshop",
+}
 
 ## Colours, all in one place so the island reads at a glance.
 const C_GRASS: Color = Color(0.22, 0.36, 0.26)
@@ -37,6 +52,10 @@ const C_NPC: Color = Color(0.95, 0.82, 0.45)
 const C_BOSS: Color = Color(0.85, 0.35, 0.55)
 const C_SWING: Color = Color(1.0, 1.0, 0.85, 0.55)
 const C_TELEGRAPH: Color = Color(1.0, 0.35, 0.35, 0.5)
+const C_SLIME: Color = Color(0.45, 0.85, 0.55)
+const C_WOLF: Color = Color(0.62, 0.62, 0.68)
+const C_TREANT: Color = Color(0.42, 0.55, 0.32)
+const C_PICKUP: Color = Color(1.0, 0.92, 0.55)
 
 var sim: Sim = null
 var _rows: Array[String] = []
@@ -104,6 +123,10 @@ func _ready() -> void:
 		sim.dialogue_trees[stem] = DialogueTree.from_json(tree_text)
 	sim.director.log.accept(sim.director.quests.find("v01_beacon"))
 
+	_wire_inventory()
+	_populate_island()
+	_scatter_quest_items()
+
 	_place_player_at_start()
 	_camera.position = _player_px()
 	_camera.make_current()
@@ -120,6 +143,69 @@ func _place_player_at_start() -> void:
 			)
 			return
 	sim.player.pos = Vector2i(55 * 16000 + 8000, 55 * 16000 + 8000)
+
+
+## Give the sim a bag, so a pickup has somewhere to go.
+##
+## Without it `_collect_loot` leaves every drop on the ground and reports
+## `pickup_blocked_no_inventory` - loot that can be seen and never taken. The item database
+## is the same JSON the Python side reads, so an item id that is not there fails here rather
+## than silently becoming an empty stack.
+func _wire_inventory() -> void:
+	var text: String = FileAccess.get_file_as_string(ITEMS_PATH)
+	if text == "":
+		push_error("cannot read %s" % ITEMS_PATH)
+		return
+	var items := ItemDatabase.from_json(text, ITEMS_PATH)
+	if not items.is_valid():
+		push_error("%s is not a usable item database" % ITEMS_PATH)
+		return
+	sim.inventory = Inventory.new(items, 24)
+
+
+## Put the island's creatures where `population.gd` says they live.
+##
+## The seed is fixed so every run is the same island. `populate_with_report` is what makes
+## the count visible: an anchor that placed zero creatures where its bestiary asked for two
+## has a data or geometry problem, and a game whose island quietly empties is exactly the
+## failure this replaces.
+func _populate_island() -> void:
+	var report: Array = Population.populate_with_report(sim.world, _anchors, 7)
+	var spawned: Array = report[0]
+	sim.enemies = []
+	for enemy in spawned:
+		sim.enemies.append(enemy)
+	var by_anchor: Dictionary = report[1]
+	var total: int = 0
+	var summary: Array[String] = []
+	for key in by_anchor:
+		var count: int = int(by_anchor[key])
+		total += count
+		summary.append("%s=%d" % [str(key) if str(key) != "" else "wilds", count])
+	print("SPAWN|%d|%s" % [total, ",".join(summary)])
+
+
+## Lay the quest items on the ground at their anchors.
+##
+## The position is the tile centre of the anchor, which is where the trigger fires too: a
+## player who reaches the ruins is already standing on the shard, and the magnet does the
+## rest. Placing them one tile off the centre would make the quest look broken on the exact
+## tile its own description names.
+func _scatter_quest_items() -> void:
+	var placed: int = 0
+	for item_id in SHARD_PLACEMENTS:
+		var anchor_id: String = str(SHARD_PLACEMENTS[item_id])
+		for anchor in _anchors:
+			if str(anchor["id"]) != anchor_id:
+				continue
+			var pos := Vector2i(
+				(int(anchor["tile_x"]) * 16000) + 8000,
+				(int(anchor["tile_y"]) * 16000) + 8000,
+			)
+			sim.drop_item(str(item_id), 1, pos)
+			placed += 1
+			break
+	print("PICKUPS|%d" % placed)
 
 
 func _physics_process(delta: float) -> void:
@@ -284,6 +370,8 @@ func _draw() -> void:
 	_draw_tiles()
 	_draw_zones()
 	_draw_boss_telegraph()
+	_draw_pickups()
+	_draw_enemies()
 	_draw_npcs()
 	_draw_swing()
 	_draw_player()
@@ -347,6 +435,56 @@ func _draw_boss_telegraph() -> void:
 	elif sim.boss.active_pattern == "thorn_line":
 		radius = float(TILE_PX) * 6.0
 	draw_circle(centre, radius, C_TELEGRAPH)
+
+
+## Items on the ground, drawn as small diamonds.
+##
+## Loot the player cannot see is loot the player does not know to walk over, and the shards
+## are the only reason `v02_shards` can be finished at all.
+func _draw_pickups() -> void:
+	for pickup in sim.pickups:
+		var pos: Vector2i = pickup["pos"]
+		var centre := Vector2(pos.x, pos.y) / float(MILLI)
+		var half: float = 4.0
+		draw_colored_polygon(
+			PackedVector2Array([
+				centre + Vector2(0, -half),
+				centre + Vector2(half, 0),
+				centre + Vector2(0, half),
+				centre + Vector2(-half, 0),
+			]),
+			C_PICKUP
+		)
+
+
+## Every living creature, coloured by profile.
+##
+## The colour is the *only* thing that distinguishes a wolf from a slime at a glance, and a
+## fight whose enemy type cannot be read is a fight the player cannot plan. Telegraphs get a
+## red ring, drawn where the swing will land.
+func _draw_enemies() -> void:
+	for enemy in sim.enemies:
+		if not enemy.vitals.alive:
+			continue
+		var centre := Vector2(enemy.body_pos.x, enemy.body_pos.y) / float(MILLI)
+		var tint: Color = C_SLIME
+		if enemy.enemy_profile.id == "wolf":
+			tint = C_WOLF
+		elif enemy.enemy_profile.id == "treant":
+			tint = C_TREANT
+		var radius: float = 5.0
+		if enemy.enemy_profile.id == "treant":
+			radius = 7.0
+		draw_circle(centre, radius, tint)
+		# Two dark marks read as eyes from a distance; a plain dot reads as scenery.
+		draw_circle(centre + Vector2(-2, -2), 1.2, Color(0.05, 0.05, 0.08))
+		draw_circle(centre + Vector2(2, -2), 1.2, Color(0.05, 0.05, 0.08))
+		if enemy.telegraphing:
+			draw_arc(centre, radius + 4.0, 0.0, TAU, 20, Color(1.0, 0.3, 0.3, 0.9), 2.0, true)
+		# A thin health bar above the body: the player needs to know whether to keep going.
+		var ratio: float = float(enemy.vitals.health) / float(max(1, enemy.vitals.max_health))
+		draw_rect(Rect2(centre + Vector2(-8, -radius - 6), Vector2(16, 2)), Color(0.1, 0.1, 0.12))
+		draw_rect(Rect2(centre + Vector2(-8, -radius - 6), Vector2(16 * ratio, 2)), Color(0.9, 0.35, 0.4))
 
 
 func _draw_npcs() -> void:
@@ -418,4 +556,28 @@ func _update_hud() -> void:
 		_dialogue_speaker,
 		_dialogue_text,
 		int(Engine.get_frames_per_second()),
+		_bag_summary(),
 	)
+
+
+## The items worth naming, with counts. Shards and the map fragment get their own line
+## because they are quest progress; everything else is summed under "loot".
+func _bag_summary() -> String:
+	if sim.inventory == null:
+		return ""
+	var lines: Array[String] = []
+	for item_id in ["shard_woods", "shard_ruins", "shard_river", "map_fragment_mira"]:
+		var count: int = sim.inventory.count_of(str(item_id))
+		if count > 0:
+			lines.append("%s  x%d" % [str(item_id).replace("_", " "), count])
+	var other: int = 0
+	for stack in sim.inventory.stacks:
+		if stack == null:
+			continue
+		var item_id: String = str(stack["item_id"])
+		if item_id in ["shard_woods", "shard_ruins", "shard_river", "map_fragment_mira"]:
+			continue
+		other += int(stack["count"])
+	if other > 0:
+		lines.append("loot  x%d" % other)
+	return "\n".join(lines)

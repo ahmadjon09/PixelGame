@@ -72,11 +72,25 @@ func randrange(stop: int) -> int:
 	if stop <= 0:
 		push_error("randrange needs a positive bound, got %d" % stop)
 		return 0
-	var limit: int = 32768 - (32768 % stop)
+	# A bound wider than one word cannot be served by rejection sampling at all: when
+	# `stop > 32768`, `32768 % stop` is `32768`, so `limit` comes out as **zero** and
+	# `word < limit` is never true - an infinite loop with no error and no output. A
+	# world-sized bound (`Population.populate` asks for the full island width in
+	# milli-units) hits this on the first wanderer, which is why the island froze at
+	# "ANCHORS|8" instead of spawning anything. Widening the draw keeps the distribution
+	# uniform and the sequence deterministic: the same seed still produces the same number
+	# in both implementations, it just takes more words to say a bigger number.
+	var bits: int = OUTPUT_BITS
+	while (1 << bits) < stop:
+		bits += OUTPUT_BITS
+	var span: int = 1 << bits
+	var limit: int = span - (span % stop)
 	while true:
-		var word: int = next_word()
-		if word < limit:
-			return word % stop
+		var value: int = 0
+		for _i in range(bits / OUTPUT_BITS):
+			value = (value << OUTPUT_BITS) | next_word()
+		if value < limit:
+			return value % stop
 	return 0
 
 

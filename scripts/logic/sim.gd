@@ -92,6 +92,18 @@ var director: QuestDirector = null
 ## The boss fight, when this sim is a boss arena. Ticked just before the director so a
 ## genuine kill is fed as `boss_defeated` in the same batch as everything else.
 var boss: BossFight = null
+
+##: Items lying on the ground, as `{item_id, count, pos: Vector2i, magnet_radius}`.
+##
+## Loot is a *magnet*: the player does not press a key to pick something up, they walk
+## close enough. The radius is one tile - the Python module shipped `2 * MILLI` (two
+## pixels) for a while, which is smaller than the player's own body, so loot fell one tile
+## away from every real fight and was never collected (see `loot.py`).
+var pickups: Array[Dictionary] = []
+
+##: The player's bag. Without it a pickup has nowhere to go and every drop would be
+## deleted on contact, so loot stays on the ground when this is null.
+var inventory: Inventory = null
 ## Whether a boss kill pays out its loot table. False until the item database and the
 ## portable RNG are wired into this file - see `_step_boss`. Python defaults this to True
 ## and raises without an item table; here it is False and honest, because there is no
@@ -191,6 +203,9 @@ func step(intent: Intent) -> Array[String]:
 		_interact()
 
 	player.tick_dash()
+	# After the move, before the director sees this tick's batch: a shard the player just
+	# walked onto must satisfy its `collect` objective on *this* tick, not the next one.
+	_collect_loot()
 	_advance_combat()
 	# The boss after ordinary combat: its patterns land on the player the same tick they
 	# resolve, and `boss_defeated` is then in `events` before the director sees the batch.
@@ -204,6 +219,53 @@ func step(intent: Intent) -> Array[String]:
 	anim.update(1.0 / float(PlayerActor.TICK_RATE), player.moving, player.facing)
 	tick += 1
 	return events
+
+
+## Drop an item on the ground at a world position.
+##
+## Positions are in milli-units, the same space the player occupies; callers usually have
+## a tile centre to hand (`tile * TILE_MILLI + TILE_MILLI / 2`).
+func drop_item(item_id: String, count: int, pos: Vector2i) -> void:
+	if count < 1:
+		push_error("pickup count must be positive")
+		return
+	pickups.append({
+		"item_id": item_id,
+		"count": count,
+		"pos": pos,
+		"magnet_radius": World.TILE_MILLI,
+	})
+
+
+## Collect every pickup within its magnet radius of the player.
+##
+## Nothing is deleted into a full bag: a drop the player cannot carry stays on the ground
+## and reports `pickup_blocked_full_inventory`, because silently losing the item the story
+## needs is worse than leaving it visible. That is the exact bug `inventory.py` was written
+## to prevent.
+func _collect_loot() -> void:
+	if pickups.is_empty():
+		return
+	var player_pos: Vector2i = player.pos
+	var remaining: Array[Dictionary] = []
+	for pickup in pickups:
+		var pos: Vector2i = pickup["pos"]
+		var radius: int = int(pickup["magnet_radius"])
+		var dx: int = pos.x - player_pos.x
+		var dy: int = pos.y - player_pos.y
+		if dx * dx + dy * dy > radius * radius:
+			remaining.append(pickup)
+			continue
+		if inventory == null:
+			remaining.append(pickup)
+			events.append("pickup_blocked_no_inventory")
+			continue
+		if not inventory.add(String(pickup["item_id"]), int(pickup["count"])):
+			remaining.append(pickup)
+			events.append("pickup_blocked_full_inventory")
+			continue
+		events.append(PICKUP_PREFIX + String(pickup["item_id"]))
+	pickups = remaining
 
 
 ## Find the nearest NPC in range and open their conversation.
@@ -558,7 +620,7 @@ func snapshot() -> Dictionary:
 		"alive": vitals.alive,
 		"enemies_alive": enemies_alive,
 		"stamina": vitals.stamina,
-		"pickups_on_ground": 0,
+		"pickups_on_ground": pickups.size(),
 		"corpses": corpses.size(),
 		"boss_defeated": false,
 	}
