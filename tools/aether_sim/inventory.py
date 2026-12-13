@@ -80,9 +80,16 @@ class Inventory:
             raise InventoryError("amount must be positive")
         item: ItemData = self.items.get(item_id)  # raises ContentError if unknown
 
-        # dry run first: atomicity beats partial success
+        # dry run first: atomicity beats partial success.
+        #
+        # `needed` is already net of the room inside existing stacks (see `_slots_needed`),
+        # so it must be compared against the *empty* slots only. Adding
+        # `_slots_with_room(item)` here counted that room twice, and the guard then let
+        # through adds that did not fit: `[50/50, 48/50]` in a 2-slot bag accepted 50 more
+        # wood, placed 52, and raised "internal error: 48 items unplaced" *after* mutating
+        # the bag. The items were lost and the caller was told the add failed.
         needed = self._slots_needed(item, amount)
-        if needed > self.free_slots() + self._slots_with_room(item):
+        if needed > self.free_slots():
             raise InventoryError(
                 f"inventory full: cannot add {amount}x {item_id!r}"
             )
@@ -173,10 +180,3 @@ class Inventory:
         if remaining <= 0:
             return 0
         return (remaining + item.stack_max - 1) // item.stack_max
-
-    def _slots_with_room(self, item: ItemData) -> int:
-        return sum(
-            1
-            for s in self.stacks
-            if s is not None and s.item_id == item.id and s.count < item.stack_max
-        )

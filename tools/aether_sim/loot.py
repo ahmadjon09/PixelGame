@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from .content import ItemDatabase
 from .inventory import Inventory
+from .rng import PortableRng
 from .vec import MILLI, Vec2
 from .world import TILE_MILLI
 
@@ -68,8 +69,15 @@ class LootTable:
                     f"loot table {self.id!r} references unknown item {entry.item_id!r}"
                 )
 
-    def roll(self, rng: random.Random) -> list[tuple[str, int]]:
-        """Roll the table. Returns ``[(item_id, count), ...]``."""
+    def roll(self, rng: PortableRng | random.Random) -> list[tuple[str, int]]:
+        """Roll the table. Returns ``[(item_id, count), ...]``.
+
+        `rng` is typed as the portable generator because that is what the GDScript port
+        uses and what a replay needs. A `random.Random` is still accepted: it has the same
+        three methods, and older tests (and any ad-hoc script) pass one. The two produce
+        different sequences from the same seed - that is the whole reason `PortableRng`
+        exists - so a test that compares a replay to a recording must use `PortableRng`.
+        """
         if rng.randrange(100) >= self.drop_chance_percent:
             return []
         results: list[tuple[str, int]] = []
@@ -148,7 +156,9 @@ class Pickup:
         inventory.add(self.item_id, self.count)
 
 
-def roll_for(table_id: str, rng: random.Random, items: ItemDatabase) -> list[Pickup]:
+def roll_for(
+    table_id: str, rng: PortableRng | random.Random, items: ItemDatabase
+) -> list[Pickup]:
     """Roll a table and turn the results into world pickups at the origin."""
     try:
         table = TABLES[table_id]
@@ -161,7 +171,7 @@ def roll_for(table_id: str, rng: random.Random, items: ItemDatabase) -> list[Pic
     ]
 
 
-def spawn_pickup_steps(rng: random.Random, count: int) -> list[int]:
+def spawn_pickup_steps(rng: PortableRng | random.Random, count: int) -> list[int]:
     """Tick offsets at which spawners respawn enemies.
 
     Kept separate from the table so a spawner can be tested without items.
@@ -169,4 +179,4 @@ def spawn_pickup_steps(rng: random.Random, count: int) -> list[int]:
     """
     if count < 0:
         raise LootError("spawn count must not be negative")
-    return [rng.randrange(600, 1800) for _ in range(count)]
+    return [rng.randint(600, 1799) for _ in range(count)]

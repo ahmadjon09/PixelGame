@@ -347,3 +347,107 @@ def test_the_engine_and_the_translator_agree_on_the_fight(sim_probe_output: str)
     assert match.group(1) == translated_hash, (
         "the engine's fight hash differs from the translator's"
     )
+
+
+# -- P1-10: content, inventory, loot and the portable RNG ---------------------
+
+#: The RNG sequence the two implementations are pinned to. Produced by the Python side,
+#: confirmed against the engine. If either drifts, the loot drops diverge and both this
+#: and `tests/test_portable_rng.py` fail.
+P1_10_RNG_SEED_5 = [87, 49, 31, 16, 94, 94, 30, 52]
+
+#: Drops for each table at seed 42, from `tools/aether_sim/loot.py`.
+P1_10_DROPS_SEED_42 = {
+    "slime": [("wood_bundle", 1)],
+    "wolf": [("bread_travel", 1)],
+    "treant": [("potion_memory", 1)],
+    "boss_forest_guardian": [("potion_memory", 2), ("blade_trainee", 1)],
+}
+
+
+@pytest.fixture(scope="module")
+def loot_probe_output() -> str:
+    """Run the content/inventory/loot probe once for the whole module."""
+    if not any(c.is_file() for c in CANDIDATES) and not (
+        shutil.which("godot") or shutil.which("godot4")
+    ):
+        pytest.skip("Godot binary not installed — B-01 is open again")
+    probe = GODOT_HOME / "loot_probe.gd"
+    GODOT_HOME.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        "extends SceneTree\n"
+        "\n"
+        "func _init() -> void:\n"
+        "\tvar rng := PortableRng.new(5)\n"
+        "\tvar seq: Array[int] = []\n"
+        "\tfor _i in 8:\n"
+        "\t\tseq.append(rng.randrange(100))\n"
+        '\tprint("RNG|", seq)\n'
+        "\n"
+        "\tvar items := ItemDatabase.from_json("
+        'FileAccess.get_file_as_string("res://data/items/items_core.json"))\n'
+        '\tprint("ITEMS|", items.is_valid(), "|", items.size())\n'
+        "\n"
+        '\tfor table_id in ["slime", "wolf", "treant", "boss_forest_guardian"]:\n'
+        "\t\tvar drops: Array = LootTable.roll_for(table_id, PortableRng.new(42), items)\n"
+        "\t\tvar names: Array[String] = []\n"
+        "\t\tfor d in drops:\n"
+        '\t\t\tnames.append("%s:%d" % [d["item_id"], d["count"]])\n'
+        '\t\tprint("ROLL|", table_id, "|", names)\n'
+        "\n"
+        "\tvar inv := Inventory.new(items, 6)\n"
+        '\tinv.add("wood_bundle", 3)\n'
+        '\tinv.add("potion_small", 2)\n'
+        '\tprint("COUNT|", inv.count_of("wood_bundle"), "|", inv.free_slots())\n'
+        '\tprint("REMOVE|", inv.remove("wood_bundle", 2), "|", inv.count_of("wood_bundle"))\n'
+        "\n"
+        "\t# A full inventory must refuse without changing anything.\n"
+        "\tvar full := Inventory.new(items, 1)\n"
+        '\tfull.add("blade_trainee", 1)\n'
+        '\tprint("FULL|", full.add("blade_trainee", 1), "|", full.count_of("blade_trainee"))\n'
+        "\tquit()\n",
+        encoding="utf-8",
+    )
+    result = _run("-s", str(probe), timeout=180)
+    return result.stdout + result.stderr
+
+
+def test_the_portable_rng_matches_inside_the_engine(loot_probe_output: str) -> None:
+    """The claim the whole loot port rests on, checked on the engine itself.
+
+    Python's Mersenne Twister and Godot's PCG32 disagree; `PortableRng` exists so that they
+    do not have to. This is the only test that proves the GDScript side of that bargain.
+    """
+    assert "Parse Error" not in loot_probe_output, loot_probe_output
+    assert "SCRIPT ERROR" not in loot_probe_output, loot_probe_output
+    match = re.search(r"RNG\|\[([0-9,\s]+)\]", loot_probe_output)
+    assert match, loot_probe_output
+    sequence = [int(part) for part in match.group(1).split(",")]
+    assert sequence == P1_10_RNG_SEED_5, sequence
+
+
+def test_the_engine_loads_the_item_database(loot_probe_output: str) -> None:
+    assert "ITEMS|true|10" in loot_probe_output, loot_probe_output
+
+
+@pytest.mark.parametrize("table_id", sorted(P1_10_DROPS_SEED_42))
+def test_the_engine_rolls_the_same_drops_as_python(loot_probe_output: str, table_id: str) -> None:
+    """Each table, at one seed, inside the engine.
+
+    The parity suite compares 200 seeds through the translator; this compares one seed
+    through the *engine*. Both are needed: the translator can be right about a file the
+    engine cannot compile (the `get()` collision was exactly that).
+    """
+    expected = ", ".join(f'"{item}:{count}"' for item, count in P1_10_DROPS_SEED_42[table_id])
+    assert f'ROLL|{table_id}|[{expected}]' in loot_probe_output, loot_probe_output
+
+
+def test_the_engine_inventory_stacks_and_removes(loot_probe_output: str) -> None:
+    # 6 slots minus the two occupied stacks (`wood_bundle`, `potion_small`) leaves 4.
+    assert "COUNT|3|4" in loot_probe_output, loot_probe_output
+    assert "REMOVE|true|1" in loot_probe_output, loot_probe_output
+
+
+def test_the_engine_refuses_a_full_inventory_atomically(loot_probe_output: str) -> None:
+    """A partial add would be the worst outcome: the item vanishes and nothing says so."""
+    assert "FULL|false|1" in loot_probe_output, loot_probe_output
