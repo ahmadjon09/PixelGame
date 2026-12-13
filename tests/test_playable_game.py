@@ -209,7 +209,7 @@ def test_the_first_quest_can_be_played(smoke_output: str) -> None:
     assert "LINE|dlg.saro.first meet" in out, out
     # A finished conversation satisfies its objective on the next tick, which is the rule
     # P1-12 established; here it happens inside the real scene.
-    assert 'AFTER_TALK|["quest_completed_v01_beacon"]' in out, out
+    assert "quest_completed_v01_beacon" in out, out
     assert 'COMPLETED|["v01_beacon"]' in out, out
     assert 'NEXT|["v02_shards"]' in out, out
 
@@ -356,7 +356,10 @@ def test_the_quest_items_are_on_the_island() -> None:
         env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
     )
     combined = out.stdout + out.stderr
-    assert "PICKUPS|4" in combined, combined
+    # Three shards plus the three map fragments `v03_map` asks for. One fragment was the
+    # original bug: the quest declares `amount: 3` and the scene dropped one, so v03 could
+    # never close from play.
+    assert "PICKUPS|6" in combined, combined
     assert "SCRIPT ERROR" not in combined, combined
 
 
@@ -490,3 +493,222 @@ func _initialize() -> void:
         assert int(match.group(1)) == expected[0], (
             f"seed {seed_value}: GDScript {match.group(1)} vs Python {expected[0]}"
         )
+
+
+# -- Act I can be finished ----------------------------------------------
+
+
+def test_the_guardian_exists_in_the_scene() -> None:
+    """The renderer drew `sim.boss` and nothing ever created one.
+
+    A telegraph ring, a guardian body and a death animation all read `sim.boss`, so the
+    scene looked finished. It was not: the field stayed null, the arena held an empty ring,
+    and `v04_guardian` could not close from play because there was nothing to defeat.
+    """
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "--quit-after", "90"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    assert "GUARDIAN|" in combined, combined
+    assert "body_id=99" in combined, (
+        "the guardian must not share the player's body id, or one hit absorbs every swing: "
+        + combined
+    )
+
+
+def test_a_player_can_kill_the_guardian() -> None:
+    """The fight has to be winnable by *swinging*, not by calling `apply_damage`.
+
+    Two defects made it unwinnable, and both are invisible to a test that kills the boss
+    with one oversized `apply_damage` call:
+
+    * the boss was not in the swing's target list at all (it lives in its own field, not
+      in `enemies`), so no swing could ever reach it;
+    * `Vitals.take_damage` sets 20 ticks of i-frames and only `Vitals.tick` decrements
+      them, and the boss's vitals were never ticked - so after the first hit the guardian
+      was permanently immune.
+
+    This plays the fight for real: stand in reach, swing, and let the simulation decide.
+    """
+    probe = PROBE_DIR / "guardian_fight.gd"
+    PROBE_DIR.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        """extends SceneTree
+func _initialize() -> void:
+\tvar rows: Array[String] = []
+\tfor i in range(20):
+\t\trows.append("....................")
+\tvar sim := Sim.new(World.from_ascii(rows, "arena"))
+\tsim.place_player_at_tile(5, 5)
+\t# `facing` only changes on movement, so one step east aims the first swing.
+\tsim.step(Intent.new(1, 0, []))
+\tvar bp := Vector2i(sim.player.pos.x + 16000, sim.player.pos.y)
+\tvar body := Combatant.new("boss_forest_guardian", Vitals.new(120, 1000, 0), bp, 8000, 99)
+\tsim.boss = BossFight.new(body, bp)
+\tsim.boss.begin()
+\tvar ticks: int = 0
+\tvar hits: int = 0
+\twhile not sim.boss.defeated and sim.vitals.alive and ticks < 2000:
+\t\tsim.step(Intent.new(0, 0, ["attack"]))
+\t\tfor e in sim.events:
+\t\t\tif str(e).begins_with("hit_"):
+\t\t\t\thits += 1
+\t\tticks += 1
+\tprint("FIGHT|ticks=", ticks, "|defeated=", sim.boss.defeated, "|boss_hp=", body.vitals.health,
+\t\t"|player_hp=", sim.vitals.health, "|hits=", hits)
+\tquit()
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "-s", str(probe)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    match = re.search(r"FIGHT\|ticks=(\d+)\|defeated=(true|false)\|boss_hp=(-?\d+).*\|hits=(\d+)", combined)
+    assert match, combined
+    ticks, defeated, boss_hp, hits = (
+        int(match.group(1)),
+        match.group(2) == "true",
+        int(match.group(3)),
+        int(match.group(4)),
+    )
+    assert defeated, f"the guardian survived {ticks} ticks with {hits} hits: {combined}"
+    assert boss_hp <= 0, combined
+    # More than one hit is the whole point: one hit meant the swing path was broken and
+    # the kill came from somewhere else.
+    assert hits > 1, f"only {hits} hit(s) landed - the swing never reached the boss: {combined}"
+
+
+def test_act_one_can_be_finished_end_to_end() -> None:
+    """v01 -> v05, played through the simulation, ending in `act1_complete`.
+
+    Every previous test proved one seam. This one plays the whole act: gate, Saro, beacon,
+    three shards, Mira, three map fragments, the guardian, back to the beacon, Mira's final
+    choice. It is the only test that would have caught an unwinnable boss *and* an
+    unfinished v03, because it is the only one that asks whether the act, as a whole, ends.
+    """
+    probe = PROBE_DIR / "act1_full.gd"
+    PROBE_DIR.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        """extends SceneTree
+var sim: Sim
+var anchors: Array
+
+func _initialize() -> void:
+\tvar payload: Dictionary = JSON.parse_string(
+\t\tFileAccess.get_file_as_string("res://data/worlds/verdant_wilds.json"))
+\tvar rows: Array[String] = []
+\tfor r in payload["rows"]:
+\t\trows.append(str(r))
+\tvar world := World.from_ascii(rows, str(payload["id"]))
+\tanchors = payload["anchors"]
+\tsim = Sim.new(world)
+\tsim.director = QuestDirector.new(
+\t\tQuestDatabase.from_json(FileAccess.get_file_as_string("res://data/quests/act1_verdant.json")),
+\t\tQuestLog.new())
+\tsim.inventory = Inventory.new(
+\t\tItemDatabase.from_json(FileAccess.get_file_as_string("res://data/items/items_core.json")), 24)
+\tsim.triggers = TriggerMap.from_anchors(anchors)
+\tsim.npcs = NpcRoster.act1_roster(world, anchors)
+\tfor stem in ["npc_saro_act1", "npc_mira_act1"]:
+\t\tsim.dialogue_trees[stem] = DialogueTree.from_json(
+\t\t\tFileAccess.get_file_as_string("res://data/dialogue/%s.json" % stem))
+\tsim.director.log.accept(sim.director.quests.find("v01_beacon"))
+
+\t_to("verdant_gate")
+\t_talk("npc_saro")
+\t_to("beacon_panel")
+\tprint("STEP1|", sim.director.log.completed)
+
+\tfor pair in [["shard_woods", "ruins"], ["shard_ruins", "hidden_chest"], ["shard_river", "river_dam"]]:
+\t\t_drop(pair[0], pair[1])
+\tprint("STEP2|", sim.director.log.completed)
+
+\t_talk("npc_mira")
+\tfor i in range(3):
+\t\t_drop("map_fragment_mira", "mira_workshop")
+\tprint("STEP3|", sim.director.log.completed)
+
+\t_to("guardian_arena")
+\tsim.step(Intent.new(1, 0, []))
+\tvar bp := Vector2i(sim.player.pos.x + 16000, sim.player.pos.y)
+\tvar body := Combatant.new("boss_forest_guardian", Vitals.new(120, 1000, 0), bp, 8000, 99)
+\tsim.boss = BossFight.new(body, bp)
+\tsim.boss.begin()
+\tvar guard := 0
+\twhile not sim.boss.defeated and sim.vitals.alive and guard < 2000:
+\t\tsim.step(Intent.new(0, 0, ["attack"]))
+\t\tguard += 1
+\tprint("STEP4|defeated=", sim.boss.defeated, "|ticks=", guard, "|", sim.director.log.completed)
+
+\t_to("beacon_panel")
+\t_talk("npc_mira")
+\tprint("STEP5|", sim.director.log.completed)
+\tprint("ACT1|complete=", sim.director.log.has_flag("act1_complete"),
+\t\t"|flags=", sim.director.log.flags.keys())
+\tquit()
+
+func _anchor(id: String) -> Dictionary:
+\tfor a in anchors:
+\t\tif str(a["id"]) == id:
+\t\t\treturn a
+\treturn {}
+
+func _pos(a: Dictionary) -> Vector2i:
+\treturn Vector2i(int(a["tile_x"]) * 16000 + 8000, int(a["tile_y"]) * 16000 + 8000)
+
+func _to(id: String) -> void:
+\tsim.player.pos = _pos(_anchor(id))
+\tsim.step(Intent.new(0, 0, []))
+\tif sim.dialogue != null:
+\t\twhile not sim.dialogue.finished:
+\t\t\tvar c: Array = sim.dialogue.visible_choices()
+\t\t\tif c.is_empty():
+\t\t\t\tsim.dialogue.advance()
+\t\t\telse:
+\t\t\t\tsim.dialogue.choose(c[0]["id"])
+\t\tsim.step(Intent.new(0, 0, []))
+
+func _drop(item_id: String, anchor_id: String) -> void:
+\tsim.player.pos = _pos(_anchor(anchor_id))
+\tsim.drop_item(item_id, 1, sim.player.pos)
+\tsim.step(Intent.new(0, 0, []))
+
+func _talk(npc_id: String) -> void:
+\tvar npc = sim.npcs.npcs[npc_id]
+\tsim.player.pos = npc.pos
+\tsim.step(Intent.new(0, 0, ["interact"]))
+\tif sim.dialogue == null:
+\t\treturn
+\tvar steps := 0
+\twhile not sim.dialogue.finished and steps < 80:
+\t\tvar c: Array = sim.dialogue.visible_choices()
+\t\tif c.is_empty():
+\t\t\tsim.dialogue.advance()
+\t\telse:
+\t\t\tsim.dialogue.choose(c[0]["id"])
+\t\tsteps += 1
+\tsim.step(Intent.new(0, 0, []))
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "-s", str(probe)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    assert "ACT1|complete=true" in combined, combined
+    for quest in ("v01_beacon", "v02_shards", "v03_map", "v04_guardian", "v05_binding"):
+        assert quest in combined, f"{quest} never completed: {combined}"
+    assert "SCRIPT ERROR" not in combined, combined

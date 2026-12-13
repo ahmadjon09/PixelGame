@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-13** · Engine pin: **Godot 4.8-stable** · Testlar: **975 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-13** · Engine pin: **Godot 4.8-stable** · Testlar: **978 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
@@ -77,6 +77,7 @@ Input Map actions ⬜ · CREDITS.md ≥ 1-2 pack ⏸ B-08.
 | P1-14 | **O'yin**: yurish, gaplashish, jang, build — **endi ko'rish va o'ynash mumkin** | ✅ **gate o'tdi** | **968 test**; sahna haqiqiy kiritish orqali `v01_beacon`ni tugatadi; boss jangi `quest_completed_v04_guardian`; **65 MB Linux paketi** — chiqarilgan binary `.pck`dan dunyoni o'qiydi; Windows `.exe` **yo'q** (export template yuklab olinmadi: `release-assets` bloklangan) | `docs/verification/P1-14.md` |
 **Har bir qator:** `python -m pytest` → **955 passed**; `python tools/run_headless.py` → **12 passed, 0 failed**; `gdlint scripts/` → toza.
 | P1-15 | **Beta**: orol jonli, shard'lar yig'iladi, paket — **o'ynaladi** | ✅ **gate o'tdi** | **975 test**; **15 dushman** Python reference bilan bir xil (`SPAWN|15`), **4 pickup**; uch shard → `quest_completed_v02_shards`; HUD inventar ko'rsatadi; **2 haqiqiy bug topildi**: `randrange` cheksiz sikl (1.6M chegara) va `population.py` noto'g'ri API; 64 MB paket chiqarilgan holda ishlaydi | `docs/BETA_STATUS.md` |
+| P1-16 | **Act I oxirigacha o'ynaladi** — besh xato tuzatildi | ✅ **gate o'tdi** | **978 test**; `v01 → v05` simulyatsiya orqali o'ynaldi, `act1_complete=true`; boss jangi **yutib bo'ladi**: `ticks=297 defeated=true boss_hp=0 player_hp=2 hits=15` (Python: 298 tick, aynan bir xil); topilgan **5 xato**: boss yaratilmagan, swing boss'ga yetmasdi, boss bir zarbadan keyin immun, 200 HP arifmetikada yutib bo'lmaydigan, `v03` uch fragmentdan bittasi qo'yilgan | `docs/verification/P1-16.md` |
 Render/audio/engine tekshiruvi **yo'q** (B-01, B-02, B-03): bu qatorlarning barchasi **mantiq** dalili, ko'rinish dalili emas.
 
 ## Keyingi fazalar
