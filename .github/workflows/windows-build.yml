@@ -47,16 +47,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      # One source of truth for the engine version, taken from the build script rather than
+      # duplicated here - a workflow pinned to a different engine than the tests would export
+      # something the suite has never seen.
       - name: Read the pinned engine version
         id: pin
-        shell: python
+        shell: bash
         run: |
-          import re, pathlib
-          text = pathlib.Path("tools/build_game.py").read_text(encoding="utf-8")
-          version = re.search(r'ENGINE_VERSION\s*=\s*"([^"]+)"', text).group(1)
-          with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as fh:
-              fh.write(f"version={version}\n")
-          print("engine pin:", version)
+          version=$(grep -oE 'ENGINE_VERSION = "[^"]+"' tools/build_game.py | head -1 | cut -d'"' -f2)
+          if [ -z "$version" ]; then
+            echo "::error::could not read ENGINE_VERSION from tools/build_game.py"
+            exit 1
+          fi
+          echo "engine pin: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # One download, ~1.3 GB, from a host the sandbox cannot reach. Cached so later runs skip it.
       - name: Fetch Godot export templates
@@ -66,7 +70,12 @@ jobs:
           $version = "${{ steps.pin.outputs.version }}"
           $url = "https://github.com/godotengine/godot/releases/download/$version/Godot_v${version}_export_templates.tpz"
           $tpz = "$env:RUNNER_TEMP\templates.tpz"
+          Write-Host "downloading $url"
           curl.exe -L --fail --retry 3 --retry-delay 5 -o $tpz $url
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::template download failed (curl exit $LASTEXITCODE) from $url"
+            exit 1
+          }
           Get-Item $tpz | Select-Object Length
           # A `.tpz` is a zip with a domain name; Expand-Archive rejects anything but .zip,
           # so it needs the extension changed to be unpacked.
