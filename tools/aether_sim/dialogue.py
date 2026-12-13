@@ -160,6 +160,14 @@ class DialogueRunner:
         checked the choice's own requirements, so Mira's endgame choice was
         offered before the guardian had been beaten.)
         """
+        # A finished conversation has no choices. `current_line` raises here, which made
+        # every caller guard with `if runner.finished` before asking - and the end-to-end
+        # Act I test crashed with `DialogueError: dialogue already finished` because it did
+        # not. "Nothing to pick" is a truthful answer for a conversation that is over, so
+        # this returns [] rather than raising. GDScript has no exceptions and cannot raise;
+        # the two implementations must answer the same question the same way.
+        if self.finished:
+            return []
         line = self.current_line()
         if not self._line_visible(line):
             return []

@@ -67,10 +67,17 @@ class QuestDirector:
             for objective in quest.objectives:
                 if not self._matches(objective, events, target):
                     continue
-                finished = self._advance(quest, objective.id, amount)
-                if finished:
-                    completed.append(quest_id)
-                    self._grant(quest)
+                self._advance(quest, objective.id, amount)
+            # Completion is checked once, after every matching objective has been advanced -
+            # not only for the objective that matched *this* tick. The previous version
+            # relied on the last objective to complete the quest, which is true only while
+            # both objectives are satisfied in one tick. A player who walked to the gate on
+            # one tick and talked to Saro on the next never finished `v01_beacon`: each
+            # objective reached its requirement, and nothing ever asked whether the quest
+            # was done. The act's first quest could not be completed by playing it.
+            if self.log.is_complete(quest) and quest_id not in self.log.completed:
+                completed.append(quest_id)
+                self._grant(quest)
         return completed
 
     def _matches(self, objective, events: list[str], target: str | None) -> bool:

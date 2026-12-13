@@ -6,13 +6,18 @@
 ## rule: dash before sprint, sprint before move, move before the swing, the swing before
 ## the enemies, and vitals ticking after the player's own attack has landed.
 ##
-## What is deliberately **not** here yet: loot, inventory, NPCs, dialogue, quests,
-## triggers and the boss fight. Those are separate modules in Python and each pulls in
-## content tables, RNG streams and a director; porting all of it in one change would make
-## a review impossible and a failure untraceable. `docs/verification/P1-09.md` records the
-## split. The hooks (`award_loot`, `inventory`, `npcs`, `director`, `triggers`, `boss`) are
-## absent rather than stubbed as no-ops: a stub that silently pays nothing is the exact
-## failure mode that once made the loot module unreachable.
+## What is deliberately **not** here yet: loot, inventory and the boss fight. Those pull
+## in content tables and RNG streams; `docs/verification/P1-09.md` records the split. The
+## hooks are absent rather than stubbed as no-ops: a stub that silently pays nothing is the
+## exact failure mode that once made the loot module unreachable.
+##
+## **What was added by P1-12**, and why it matters: `npcs`, `dialogue_trees`, `director`
+## and `triggers`. Until they were here, `_interact` appended `"interacted"` and checked
+## nothing, and `REACHED_PREFIX` was a constant nobody used - so a player could walk to the
+## arena and nothing happened, and could press interact next to Mira and nothing happened.
+## Three modules produced the events the quest director was waiting for and none of them
+## was wired in. These fields are that wiring, and `_feed_director` is the only place the
+## simulation talks about quests.
 ##
 ## Contracts carried from `docs/HARNESS_SPEC.md` C0-C3:
 ##
@@ -60,6 +65,23 @@ var corpses: Array = []
 ## Every hit that has landed on the player: `[source, damage, health_lost, health]`.
 ## Kept because `player_damaged` on its own names no attacker.
 var hits: Array = []
+## People standing in the world. When set, `interact` finds the nearest one in range and
+## opens their conversation instead of only logging `"interacted"`.
+var npcs: NpcRoster = null
+## Dialogue trees by id, so `interact` can open the conversation the NPC points at without
+## a caller wiring a runner first.
+var dialogue_trees: Dictionary = {}
+## The conversation that is currently open, if any. Its completion is what satisfies
+## `talk_to` objectives.
+var dialogue: DialogueTree = null
+## The NPC the player is currently talking to, if any.
+var talking_to: String = ""
+## Spatial triggers. When set, walking into an anchor fires `reached_<anchor>` once per
+## crossing instead of a test feeding that event by hand.
+var triggers: TriggerMap = null
+## The quest adapter. When set, this tick's events are handed to it and completed quests
+## are appended as `quest_completed_<id>`.
+var director: QuestDirector = null
 ##: Internal books: whose death has already been announced. Python keys this on `id()`;
 ##: an enemy has no `id()` in GDScript, so the index in `enemies` is the stable handle.
 var _death_seen: Array[int] = []
@@ -79,6 +101,12 @@ func _init(p_world: World = null) -> void:
 	attack_cooldown = 0
 	corpses = []
 	hits = []
+	npcs = null
+	dialogue_trees = {}
+	dialogue = null
+	talking_to = ""
+	triggers = null
+	director = null
 	_death_seen = []
 
 
@@ -142,20 +170,107 @@ func step(intent: Intent) -> Array[String]:
 
 	player.tick_dash()
 	_advance_combat()
+	# Triggers after the move, so the position checked is the one the player just
+	# arrived at. Feeding the director last means every event this tick - a boss death,
+	# a pickup, a trigger, a conversation - is handed over in one batch.
+	_check_triggers()
+	_feed_director()
 
 	anim.update(1.0 / float(PlayerActor.TICK_RATE), player.moving, player.facing)
 	tick += 1
 	return events
 
 
-## `interact` with no NPC roster: report the press rather than a silent no-op.
+## Find the nearest NPC in range and open their conversation.
 ##
-## A button that does nothing is indistinguishable from a broken button, and that was
-## exactly the P4 critique of the string-only `"attacked"` event. NPCs arrive with the
-## conversation port; until then the honest answer is "you pressed it and there was
-## nobody there".
+## A roster that is absent or has nobody in range emits `interacted_with_nothing` rather
+## than a silent no-op: a button that does nothing is indistinguishable from a broken
+## button, and that was the P4 critique of the string-only `"attacked"` event.
+##
+## The range is the melee reach (20 px), not a generous bubble. Two different "close
+## enough" numbers in one game is how players end up mashing a button that does nothing.
 func _interact() -> void:
-	events.append("interacted")
+	if npcs == null:
+		events.append("interacted")
+		return
+	var npc: Npc = npcs.nearest(player.pos)
+	if npc == null:
+		events.append("interacted_with_nothing")
+		return
+	talking_to = npc.id
+	events.append("talked_to_" + npc.id)
+	_open_dialogue(npc)
+
+
+## Open the NPC's conversation, if the trees were supplied.
+##
+## Kept separate and tolerant: a sim that has NPCs but no trees is a legitimate
+## configuration (the roster is still useful for pacing and collision). What it must not do
+## is silently pretend a conversation started.
+func _open_dialogue(npc: Npc) -> void:
+	if dialogue_trees.is_empty():
+		return
+	if not dialogue_trees.has(npc.dialogue_id):
+		events.append("dialogue_missing_" + npc.dialogue_id)
+		return
+	var tree: DialogueTree = dialogue_trees[npc.dialogue_id]
+	# The runner starts with the quest log's flags, so a line gated on `met_saro` behaves
+	# the same whether the player just met him or met him an hour ago.
+	var start_flags: Dictionary = {}
+	if director != null:
+		start_flags = director.log.flags.duplicate()
+	dialogue = tree
+	dialogue.begin(start_flags)
+
+
+## Emit `reached_<anchor>` when the player walks into an anchor.
+##
+## The event carries the anchor id, which is also the quest target, so `_feed_director` can
+## hand it over without a lookup table. Firing is edge-triggered: walking out and back in
+## fires again, because `v05_binding` asks the player to *return* to the beacon.
+func _check_triggers() -> void:
+	if triggers == null:
+		return
+	for zone_id in triggers.entering(PLAYER_BODY_ID, player.pos):
+		events.append(REACHED_PREFIX + zone_id)
+
+
+## Hand this tick's events to the quest adapter, if one is attached.
+##
+## The target is inferred from the event that fired, because the simulation should not have
+## to know quest ids. `boss_defeated` means the guardian; `picked_up_<item>` becomes a
+## `collected` event for that item; `reached_<anchor>` becomes `player_reached` for that
+## anchor; and a finished conversation becomes `talked_to` for the NPC it was with.
+func _feed_director() -> void:
+	if director == null:
+		return
+	var feed: Array = []
+	for event in events:
+		if event == "boss_defeated":
+			feed.append([event, "boss_forest_guardian", 1])
+		elif event.begins_with(PICKUP_PREFIX):
+			feed.append(["collected", event.substr(PICKUP_PREFIX.length()), 1])
+		elif event.begins_with(REACHED_PREFIX):
+			feed.append(["player_reached", event.substr(REACHED_PREFIX.length()), 1])
+	if dialogue != null:
+		var dialogue_event: String = dialogue.completed_event()
+		if dialogue_event != "":
+			feed.append([dialogue_event, dialogue.npc_target(), 1])
+			# Report the conversation exactly once, then close it. `completed_event`
+			# returns "talked_to" for as long as `finished` stays true, so every tick the
+			# conversation stayed open re-fed the same event.
+			dialogue = null
+			talking_to = ""
+	# One event at a time, because each carries its own target: a tick that produced both a
+	# boss death and a trigger would otherwise be fed to the director as one target-less
+	# batch and satisfy nothing.
+	var single: Array = []
+	for entry in feed:
+		single = []
+		single.append(entry[0])
+		var completed: Array = director.feed(single, entry[1], int(entry[2]))
+		for quest_id in completed:
+			events.append("quest_completed_" + quest_id)
 
 
 ## Decide whether this tick is a sprint tick, and charge stamina for it.

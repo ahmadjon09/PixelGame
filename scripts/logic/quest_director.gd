@@ -67,9 +67,16 @@ func feed(events: Array, target: String = "", amount: int = 1) -> Array:
 		for objective in quest["objectives"]:
 			if not _matches(objective, events, target):
 				continue
-			if _advance(quest, objective["id"], amount):
-				finished_quests.append(quest_id)
-				_grant(quest)
+			_advance(quest, objective["id"], amount)
+		# Completion is checked once, after every matching objective has been advanced -
+		# not only for the objective that matched *this* tick. The earlier version relied on
+		# the last objective to complete the quest, which holds only while both objectives
+		# are satisfied in one tick. A player who walked to the gate on one tick and talked
+		# to Saro on the next never finished `v01_beacon`: each objective reached its
+		# requirement and nothing ever asked whether the quest was done.
+		if log.is_complete(quest) and not log.completed.has(quest_id):
+			finished_quests.append(quest_id)
+			_grant(quest)
 	return finished_quests
 
 
