@@ -1,6 +1,6 @@
 # PROGRESS — AETHERFALL
 
-Oxirgi yangilanish: **2026-12-13** · Engine pin: **Godot 4.8-stable** · Testlar: **877 passed** · Headless: **12/12**
+Oxirgi yangilanish: **2026-12-12** · Engine pin: **Godot 4.8-stable** · Testlar: **925 passed** · Headless: **12/12**
 
 Belgilar: ✅ bajarildi va gate o‘tdi · 🔄 davom etmoqda · ⏸ bloklangan · ⬜ boshlanmagan
 
