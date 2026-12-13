@@ -145,24 +145,26 @@ def check(platforms: list[str]) -> int:
         elif _editor_as_template(engine, platform):
             status = "no template, editor fallback"
             note = "binary + .pck, must ship together"
+        elif platform == "windows" and platform != HOST:
+            # Windows on a non-Windows host is not a missing dependency - no amount of
+            # downloading fixes it, because the exporter needs a Windows-compiled binary.
+            # Saying "MISSING ... download the templates" would send someone to fetch 1.3 GB
+            # that still would not let them build this, so name the platform boundary and
+            # the workflow that owns it instead.
+            status = "needs a windows runner"
+            note = ".github/workflows/windows-build.yml builds and runs it on windows-latest"
         elif _editor_as_template(engine, HOST):
             status = "needs a " + platform + " runner"
-            note = (
-                f"a {HOST} engine cannot produce {platform}; "
-                ".github/workflows/windows-build.yml builds and runs it"
-                if platform == "windows"
-                else f"an engine built for {HOST} cannot produce a {platform} binary"
-            )
+            note = f"an engine built for {HOST} cannot produce a {platform} binary"
         else:
             status = "MISSING " + ", ".join(missing)
             note = "download the templates"
         print(f"  {platform:<8}: {status}")
         print(f"            -> {out_path} ({note})")
         # A platform this host cannot build is not a broken checkout when CI owns it.
-        if platform == "windows" and not present:
+        if platform == "windows" and platform != HOST and not present:
             print(
-                "            -> built by .github/workflows/windows-build.yml; "
-                "this binary is on the build/windows-exe branch"
+                "            -> this binary is on the build/windows-exe branch"
             )
             continue
         ok = ok and (present or _editor_as_template(engine, platform))

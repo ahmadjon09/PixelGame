@@ -256,11 +256,14 @@ def test_the_build_script_reports_readiness() -> None:
     assert "linux" in out and "windows" in out, out
     # `--check` reports; it never builds, so it is safe to run in CI.
     assert "exporting" not in out, out
-    # A host that cannot build Windows is not a broken checkout: the workflow owns it. `--check`
-    # must say so and still exit 0, or every fresh clone reads a red report about a platform it
-    # was never meant to produce.
-    assert result.returncode == 0, out
+    # A host that cannot build Windows is not a broken checkout: the workflow owns it, and the
+    # report must say so whatever the engine situation is. The exit code is not asserted here
+    # because a machine with no Godot at all legitimately reports not-ready - that is a
+    # different question, answered by the engine tests. What must never appear again is
+    # "MISSING windows_*.exe ... download the templates", which sends someone to fetch 1.3 GB
+    # that still cannot produce an .exe.
     assert "needs a windows runner" in out, out
+    assert "MISSING windows_" not in out, out
 
 
 def test_the_windows_build_lives_in_ci_and_runs_what_it_builds() -> None:
