@@ -106,6 +106,17 @@ class _Vector2i(metaclass=_Vec2iMeta):
         return iter((self.x, self.y))
 
 
+def _gd_iter(value: object) -> object:
+    """What a GDScript `for` sees when it iterates `value`.
+
+    A `String` iterates characters, and each must be a full `String`; everything else
+    (Array, Dictionary, range) iterates itself.
+    """
+    if isinstance(value, str) and not isinstance(value, _GdStringBase):
+        return [_GdStringBase(ch) for ch in value]
+    return value
+
+
 def _wrap_string(value: object) -> object:
     """Wrap a plain `str` so `String` methods exist on it."""
     if isinstance(value, str) and not isinstance(value, _GdStringBase):
@@ -210,6 +221,12 @@ class _GdStringBase(str):
     def contains(self, needle: str) -> bool:
         return str(needle) in self
 
+    def unicode_at(self, index: int) -> int:
+        """`String.unicode_at(i)`: the code point at an index, or -1 when out of range."""
+        if index < 0 or index >= len(self):
+            return -1
+        return ord(self[index])
+
     def is_empty(self) -> bool:
         return not self
 
@@ -238,6 +255,19 @@ class _GdJSON:
     contains one, and the hash comparison would fail for a reason that has nothing to do
     with the port.
     """
+
+    @staticmethod
+    def parse_string(text: object) -> object:
+        """`JSON.parse_string(text)`: parsed value, or `null` when the text is invalid.
+
+        The engine returns `null` rather than raising, so a port that checks for `null`
+        works identically here. Numbers come back as ints when they are integral, which is
+        what Godot does and what the item loader expects.
+        """
+        try:
+            return _wrap_gd(json.loads(str(text)))
+        except (ValueError, TypeError):
+            return None
 
     @staticmethod
     def stringify(value: object, indent: str = "", sort_keys: bool = True) -> "_GdStringBase":
@@ -293,7 +323,54 @@ GODOT_RUNTIME: dict[str, object] = {
     "clampi": lambda value, low, high: max(low, min(high, value)),
     "signi": lambda value: (value > 0) - (value < 0),
     "JSON": _GdJSON,
+    # `typeof()` / `TYPE_*` are the engine's runtime type tags. Only the dictionary check
+    # is used by the ports so far; the rest are here so a future port does not have to
+    # add them one at a time, and so the constant values match Godot's (they are stable).
+    "typeof": lambda value: _gd_typeof(value),
+    "TYPE_NIL": 0,
+    "TYPE_BOOL": 1,
+    "TYPE_INT": 2,
+    "TYPE_FLOAT": 3,
+    "TYPE_STRING": 4,
+    "TYPE_ARRAY": 28,
+    "TYPE_DICTIONARY": 27,
 }
+
+
+def _wrap_gd(value: object) -> object:
+    """Recursively wrap parsed JSON in the engine's container types.
+
+    `JSON.parse_string` hands back `Dictionary` and `Array`, which have `.has()` and
+    `.size()`. Python's `dict` and `list` do not, so a port that calls those methods on a
+    parsed value would fail here while working on the engine - the wrong way round for a
+    parity test to fail.
+    """
+    if isinstance(value, dict):
+        return _GdDictionary({k: _wrap_gd(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return _GdArray([_wrap_gd(v) for v in value])
+    if isinstance(value, str) and not isinstance(value, _GdStringBase):
+        return _GdStringBase(value)
+    return value
+
+
+def _gd_typeof(value: object) -> int:
+    """Godot's runtime type tag for a value, for the types the ports inspect."""
+    if value is None:
+        return 0
+    if isinstance(value, bool):
+        return 1
+    if isinstance(value, int):
+        return 2
+    if isinstance(value, float):
+        return 3
+    if isinstance(value, str):
+        return 4
+    if isinstance(value, (list, tuple)):
+        return 28
+    if isinstance(value, dict):
+        return 27
+    return 0
 
 
 def errors() -> list[str]:
@@ -422,6 +499,93 @@ def _segments(text: str) -> list[tuple[bool, str]]:
 # -- expression rewriting ----------------------------------------------------
 
 
+def _wrap_whole_array(expr: str) -> str:
+    """Wrap every array *literal* left unwrapped in the reassembled expression.
+
+    `_rewrite_code` works one string-segment at a time, and a literal such as
+    `[{"item_id": "wood"}, {"item_id": "bread"}]` has its brackets in code segments but its
+    keys inside string segments - so the per-chunk regex never sees the whole `[...]` and
+    leaves a Python `list` that has no `.has()`/`.size()`. This walks the reassembled text
+    and wraps each top-level `[...]` that is a *value*, not an index.
+
+    An index (`rows[0]`), an already-wrapped `_GdArray(...)`, and a type annotation are all
+    left alone. Depth is counted outside string literals and inside `(`/`)` separately, so
+    a literal nested in a call argument (`LootTable.new(id, [...], 60, 1)`) is still found.
+    """
+    if "[" not in expr:
+        return expr
+    out: list[str] = []
+    i = 0
+    length = len(expr)
+    quote = ""
+    while i < length:
+        ch = expr[i]
+        if quote:
+            out.append(ch)
+            if ch == quote and expr[i - 1] != "\\":
+                quote = ""
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "[" and not _is_index_position(expr, i):
+            # Skip a literal that `_rewrite_code` already wrapped: `_GdArray([1, 2])` has
+            # its `[` right after `_GdArray(`, and wrapping it again would nest two arrays.
+            if "".join(out).endswith("_GdArray("):
+                out.append(ch)
+                i += 1
+                continue
+            end = _match_bracket(expr, i)
+            if end is not None:
+                inner = expr[i + 1:end]
+                out.append(f"_GdArray([{inner}])" if inner.strip() else "_GdArray()")
+                i = end + 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _is_index_position(expr: str, start: int) -> bool:
+    """True when the `[` at `start` subscripts the value before it rather than opening a literal."""
+    if start == 0:
+        return False
+    before = expr[start - 1]
+    # `rows[0]`, `items[key]`, `a[0][1]`: the bracket follows a value.
+    if before.isalnum() or before in "_)]}\"":
+        # ...but `Array[String]` is a type annotation, not an index. A bracket whose
+        # contents are a bare type name and which is *not* followed by `.` or `[` is the
+        # annotation form; treating it as an index keeps it untouched either way, which is
+        # the safe choice for the ports (no port subscripts a type annotation).
+        return True
+    return False
+
+
+def _match_bracket(expr: str, start: int) -> int | None:
+    """Index of the `]` closing the `[` at `start`, or None when it never closes."""
+    depth = 0
+    quote = ""
+    i = start
+    while i < len(expr):
+        ch = expr[i]
+        if quote:
+            if ch == quote and expr[i - 1] != "\\":
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
 def _wrap_array_literal(match: re.Match[str]) -> str:
     """Wrap a non-empty GDScript array literal as a `_GdArray`."""
     return f"_GdArray([{match.group(1)}])"
@@ -509,12 +673,18 @@ def _expr(
     text = text.strip()
     if not text:
         return text
+    segs = _segments(text)
     out = "".join(
         f"_GdStringBase({chunk})"
         if is_lit
         else _rewrite_code(chunk, member_names, local_names, static_class)
-        for is_lit, chunk in _segments(text)
+        for is_lit, chunk in segs
     )
+    # A list literal often spans string segments: `[{"item_id": "wood"}, {"item_id": "bread"}]`
+    # has its brackets in code segments and its keys in literals, so the per-chunk regex in
+    # `_rewrite_code` never sees the whole `[...]` and leaves a Python `list` behind. The
+    # wrap is applied here, on the reassembled expression, where the brackets are visible.
+    out = _wrap_whole_array(out)
     # `self.self` cannot be produced by the rules above, but a double qualification
     # would be silent corruption, so fail loudly if it ever is.
     assert "self.self" not in out, f"translator qualified twice: {out}"
@@ -559,9 +729,12 @@ def _translate_block(
             if not m:
                 raise GsSubsetError(f"unhandled `for` form: {stmt!r}")
             name, iterable = m.group(1), m.group(2)
+            # `_iterable_expr` routes the collection through `_gd_iter`, so a `String`
+            # yields characters that carry `unicode_at()`. Without it, `for ch in stream:`
+            # gives bare `str` characters and a `String` method on them raises.
             out.append(
                 f"{pad}for {name} in "
-                f"{_expr(iterable, members, local, static_class_of(in_static))}:"
+                f"{_iterable_expr(iterable, members, local, static_class_of(in_static))}:"
             )
             i, body = _collect_block(statements, i + 1, indent)
             if not body:
@@ -674,9 +847,12 @@ def _translate_block(
             if not m:
                 raise GsSubsetError(f"unhandled `for` form: {stmt!r}")
             name, iterable = m.group(1), m.group(2)
+            # `_iterable_expr` routes the collection through `_gd_iter`, so a `String`
+            # yields characters that carry `unicode_at()`. Without it, `for ch in stream:`
+            # gives bare `str` characters and a `String` method on them raises.
             out.append(
                 f"{pad}for {name} in "
-                f"{_expr(iterable, members, local, static_class_of(in_static))}:"
+                f"{_iterable_expr(iterable, members, local, static_class_of(in_static))}:"
             )
             i, body = _collect_block(statements, i + 1, indent)
             if not body:
@@ -774,6 +950,19 @@ def _translate_statement(
 
 
 # -- class translation -------------------------------------------------------
+
+
+def _iterable_expr(
+    text: str, members: set[str], local: set[str], static_class: str = ""
+) -> str:
+    """Translate the collection in a `for` statement.
+
+    A `String` iterates characters, and each character must carry the `String` methods a
+    port calls (`unicode_at`, `length`, ...). A bare Python `str` that arrived as a
+    parameter or a dict value has none of them, so the collection is routed through
+    `_gd_iter`, which wraps only strings and passes everything else through unchanged.
+    """
+    return f"_gd_iter({_expr(text, members, local, static_class)})"
 
 
 def _split_params(params: str) -> list[str]:
@@ -1118,6 +1307,7 @@ def _namespace() -> dict[str, object]:
         **GODOT_RUNTIME,
         "_GdStringBase": _GdStringBase,
         "_gd_format": _gd_format,
+        "_gd_iter": _gd_iter,
         "_CLASS_NS": {},
     }
 
