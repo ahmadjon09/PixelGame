@@ -24,6 +24,19 @@ result is **two files that must travel together** - `AETHERFALL.x86_64` and
 A real template produces one file. When one is installed the script uses it and `--package`
 zips a single file.
 
+**The Windows `.exe` is `--windows` on a machine with the templates, and CI otherwise.**
+Passing the Linux engine binary to the Windows preset does not produce an `.exe`; the
+exporter inspects the file and refuses::
+
+    ERROR: Mismatching custom export template executable architecture:
+           found "invalid", expected "x86_64".
+
+No local workaround exists, because the thing needed is a Windows-compiled binary. On a
+machine that can reach `release-assets.githubusercontent.com`, this script does the whole
+job (`--windows`). Everywhere else, `.github/workflows/windows-build.yml` does it on a
+Windows runner, runs the result, and commits it to the `build/windows-exe` branch - so the
+build is real even when the developer's network is not.
+
 Why a script and not a paragraph in the README: the four commands differ only in the preset
 name and the output path, and a human copying them from prose gets one of them wrong. The
 `--check` mode is what a CI job or a fresh clone runs to find out what is missing.
@@ -133,13 +146,25 @@ def check(platforms: list[str]) -> int:
             status = "no template, editor fallback"
             note = "binary + .pck, must ship together"
         elif _editor_as_template(engine, HOST):
-            status = "MISSING " + ", ".join(missing)
-            note = f"an engine built for {HOST} cannot produce a {platform} binary"
+            status = "needs a " + platform + " runner"
+            note = (
+                f"a {HOST} engine cannot produce {platform}; "
+                ".github/workflows/windows-build.yml builds and runs it"
+                if platform == "windows"
+                else f"an engine built for {HOST} cannot produce a {platform} binary"
+            )
         else:
             status = "MISSING " + ", ".join(missing)
             note = "download the templates"
         print(f"  {platform:<8}: {status}")
         print(f"            -> {out_path} ({note})")
+        # A platform this host cannot build is not a broken checkout when CI owns it.
+        if platform == "windows" and not present:
+            print(
+                "            -> built by .github/workflows/windows-build.yml; "
+                "this binary is on the build/windows-exe branch"
+            )
+            continue
         ok = ok and (present or _editor_as_template(engine, platform))
     print(f"project.godot: {'present' if (ROOT / 'project.godot').is_file() else 'MISSING'}")
     print(f"export_presets.cfg: {'present' if (ROOT / 'export_presets.cfg').is_file() else 'MISSING'}")

@@ -1,6 +1,7 @@
 # AETHERFALL — beta holati
 
-**Sana:** 2026-12-13 · **Engine:** Godot 4.8-stable · **Testlar:** 978 passed · **Build:** `dist/AETHERFALL-linux.zip` (64 MB)
+**Sana:** 2026-12-13 · **Engine:** Godot 4.8-stable · **Testlar:** 979 passed
+**Build'lar:** Linux `AETHERFALL-linux.zip` (64 MB, 2 fayl) · Windows `AETHERFALL-windows.zip` (36 MB, **1 fayl**)
 
 Bu hujjat o'yinning **hozirgi holatini** bir joyda aytadi: nima ishlaydi, nima yo'q, nima
 buzilgan. Har da'vo haqiqiy yurgizishdan olingan — taxmin emas.
@@ -11,13 +12,15 @@ buzilgan. Har da'vo haqiqiy yurgizishdan olingan — taxmin emas.
 
 O'yin **boshidan oxirigacha o'ynaladi**. Yurasiz, dushmanlar bilan jang qilasiz, ikki NPC
 bilan gaplashasiz, beshta questni tugatasiz, **bossni o'ldirasiz** va Act I yakunlanadi.
-Beta paket Linux'da ishlaydi. **Windows `.exe` yo'q** — sababi pastda.
+Beta **Linux va Windows**'da ishlaydi. Windows build — bitta `.exe`, yonida hech narsa kerak
+emas (ma'lumot ichida).
 
 **Act I to'liq o'ynaladi: v01 → v02 → v03 → v04 → v05**, `act1_complete=true` bilan tugaydi.
 Besh quest, boss jangi, Mira'ning yakuniy tanlovi — hammasi simulyatsiya orqali o'ynalgan.
 
 Bu P1-16 da qo'lga kiritildi: beta'ning oldingi versiyasida act **tugamasdi**, va buning
-sababi **beshta alohida xato** edi.
+sababi **beshta alohida xato** edi. P1-17 Windows build'ni qo'shdi — endi beta ikki
+platformada.
 
 ---
 
@@ -92,11 +95,36 @@ mumkin edi. Beta'da dushmanlar faqat jang qiladi.
 To'rtburchak va doiralar. Ovoz umuman yo'q (`B-03`: audio qurilma yo'q, hech qachon
 "tinglandi" deb yozilmaydi).
 
-### 6. Windows `.exe` yo'q
+### 6. ~~Windows `.exe` yo'q~~ — **TUZATILDI (P1-17)**
 
-Export template — 1.3 GB yuklab olinadi, lekin sandbox `release-assets.githubusercontent.com`
-ni bloklaydi. Editor binary Windows `.exe` ga aylana olmaydi. `tools/build_game.py` buni
-**rad etadi**, buzuq fayl chiqarmaydi. Batafsil: `docs/verification/P1-14.md`.
+Bu P1-14 da "mumkin emas" deb yozilgan edi. **Ikki alohida to'siq** bor edi:
+
+1. Godot platforma eksportini faqat **shu platformaning o'z export template**'i bilan qiladi.
+   1.3 GB arxiv `release-assets.githubusercontent.com` dan keladi — sandbox buni
+   TLS darajasida ko'rmaydi.
+2. Editor binary'sini "template" qilib berish ishlamaydi — eksporter faylni ochib
+   architecture'ini o'qiydi va **rad etadi**:
+
+   ```
+   ERROR: Mismatching custom export template executable architecture:
+          found "invalid", expected "x86_64".
+   ```
+
+**Yechim:** `.github/workflows/windows-build.yml` — `windows-latest` runner'ida tarmoq
+ochiq. U template'larni yuklaydi, `.exe` eksport qiladi, **keyin `.exe` ni Windows'da
+ishga tushiradi** va boot logida `SPAWN|`, `PICKUPS|`, `GUARDIAN|` borligini talab qiladi.
+
+Run `49144438379`: `Export -> success`, **`Run the .exe on Windows -> success`**.
+
+| | |
+|---|---|
+| hajm | 104 565 976 bayt (99.7 MB) |
+| sarlavha | `MZ`, `PE\0\0`, `machine=0x8664` — x86_64 |
+| ma'lumot | `.pck` **ichida** (`GDPC` @ `0x29c3018`) — bitta fayl |
+| sha256 | `24c3fd3a394a43ae65f4fb73114ea30a6d7eefad0105c1d25ae4eebe2eeca12a` |
+
+**Hali yo'q:** oyna **ko'rilmagan** (run `--headless`; runner'da displey yo'q), imzo yo'q
+(SmartScreen ogohlantiradi), ikonka va versiya resursi yo'q. B-02 ochiq qoladi.
 
 ---
 
@@ -136,16 +164,32 @@ GDScript porti `World` bilan ishlaydi va to'g'ri.
 
 ## Qanday o'ynash
 
+**Windows:**
+
+```
+AETHERFALL-windows.zip ni oching → AETHERFALL.exe ni ikki marta bosing
+```
+
+Bitta fayl. Hech narsa o'rnatilmaydi, yonida hech narsa turmaydi — ma'lumot ichida.
+SmartScreen ogohlantiradi (imzo yo'q) → "More info" → "Run anyway".
+
+**Linux:**
+
 ```bash
 unzip AETHERFALL-linux.zip
 ./AETHERFALL.x86_64          # AETHERFALL.pck yonida turishi shart
 ```
 
-Boshqaruv, quest tartibi va ma'lum bo'shliqlar `README.txt` da (paket ichida).
+Linux paketi **ikki fayl** — buning sababi: sandbox'da haqiqiy export template yo'q, shuning
+uchun `.pck` binary ichiga singdirilmaydi. Windows build'da template haqiqiy, shuning uchun
+bitta fayl.
+
+Boshqaruv, quest tartibi va ma'lum bo'shliqlar `README.txt` da (ikkala paketda ham).
 
 ## Keyingi qadamlar (muhimlik tartibida)
 
-1. **`v03`/`v05` ni qo'lda o'ynab tekshirish** — beta'ning eng katta noaniqligi.
-2. **Loot ulash** — `loot.py` tayyor, `sim.gd` da `award_loot` flag'i bor.
-3. **Save/load UI** — `R` tugmasi restart qiladi, lekin saqlash yo'q.
+1. **Loot ulash** — `loot.py` tayyor, `sim.gd` da `award_loot` flag'i bor.
+2. **Save/load UI** — `R` tugmasi restart qiladi, lekin saqlash yo'q.
+3. **Oynani ko'rish** — Windows `.exe` ishga tushadi, lekin renderer hali **ko'z bilan
+   ko'rilmagan** (B-02). Bu eng katta qolgan noaniqlik.
 4. **Real art** — renderer dunyoning o'z tile map'ini o'qiydi, almashtirish oson.
