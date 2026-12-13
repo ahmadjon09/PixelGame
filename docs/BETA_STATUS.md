@@ -8,6 +8,20 @@ buzilgan. Har da'vo haqiqiy yurgizishdan olingan — taxmin emas.
 
 ---
 
+## Yuklab olish
+
+| Platforma | Fayl | Hajm | Fayl soni |
+|---|---|---|---|
+| **Windows** | `AETHERFALL-beta-windows.zip` | 37 415 656 B | **1** — `AETHERFALL.exe` |
+| **Linux** | `AETHERFALL-beta-linux.zip` | 67 287 903 B | **2** — binary + `.pck`, birga turishi shart |
+
+Ikkalasi ham Dropbox (`/AETHERFALL-beta-*.zip`) va Google Drive'da, ommaviy.
+
+Windows `.exe` sha256: `36920bf0fb9471eaa41e11cfc71db47c680dd071359fe44cb4520d8766af7a16`
+(`main` `2c2835c` dan qurilgan, `windows-latest` da ishga tushirilgan).
+
+---
+
 ## Qisqa javob
 
 O'yin **boshidan oxirigacha o'ynaladi**. Yurasiz, dushmanlar bilan jang qilasiz, ikki NPC
