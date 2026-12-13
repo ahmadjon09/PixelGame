@@ -9,9 +9,9 @@ buzilgan. Har da'vo haqiqiy yurgizishdan olingan — taxmin emas.
 
 ## Qisqa javob
 
-O'yin **o'ynaladi**. Yurasiz, dushmanlar bilan jang qilasiz, ikki NPC bilan gaplashasiz,
-uchta questni tugatasiz, bossni o'ldirasiz va HUD hammasini ko'rsatadi. Beta paket Linux'da
-ishlaydi. **Windows `.exe` yo'q** — sababi pastda.
+O'yin **boshidan oxirigacha o'ynaladi**. Yurasiz, dushmanlar bilan jang qilasiz, ikki NPC
+bilan gaplashasiz, beshta questni tugatasiz, **bossni o'ldirasiz** va Act I yakunlanadi.
+Beta paket Linux'da ishlaydi. **Windows `.exe` yo'q** — sababi pastda.
 
 **Act I to'liq o'ynaladi: v01 → v02 → v03 → v04 → v05**, `act1_complete=true` bilan tugaydi.
 Besh quest, boss jangi, Mira'ning yakuniy tanlovi — hammasi simulyatsiya orqali o'ynalgan.
@@ -29,11 +29,11 @@ sababi **beshta alohida xato** edi.
 | Yurish, sprint, dash | ✅ | `_physics_process` → `sim.step`, 60 Hz akkumulyator |
 | Jismoniy to'siqlar (`#`, `T`, `~`) | ✅ | `World.is_solid_at` |
 | Jang (J), dushman AI | ✅ | slime/wolf/treant, telegraph, aggro |
-| **15 dushman orolda** | ✅ **yangi** | `SPAWN|15` — Python reference bilan bir xil |
-| **4 quest itemi yerda** | ✅ **yangi** | `PICKUPS|4` |
+| **15 dushman orolda** | ✅ **yangi** | `SPAWN\|15` — Python reference bilan bir xil |
+| **6 quest itemi yerda** | ✅ **yangi** | `PICKUPS\|6` — uch shard + uch map fragment |
 | Saro va Mira bilan dialog | ✅ | `E` bosiladi, tanlov `1/2/3` |
-| Quest zanjiri v01 → v02 | ✅ **yangi** | uch shard yig'ilsa `quest_completed_v02_shards` |
-| Boss: Forest Guardian | ✅ | fazalar, telegraph, o'lim → `v04_guardian` |
+| **Quest zanjiri v01 → v05, oxirigacha** | ✅ **yangi** | `act1_complete=true` — besh quest, boshidan oxirigacha |
+| **Boss: Forest Guardian — o'ldirsa bo'ladi** | ✅ **yangi** | 120 HP, 15 zarba. `RESULT\|ticks=297 defeated=true boss_hp=0 player_hp=2 hits=15` |
 | HUD: HP/stamina/quest/toast | ✅ | har kadr `set_state` |
 | **HUD: inventar** | ✅ **yangi** | shard va map fragment ko'rsatiladi |
 | To'liq bag → item yo'qolmaydi | ✅ **yangi** | `pickup_blocked_full_inventory`, item yerda qoladi |
