@@ -12,6 +12,7 @@ var _health_fill: ColorRect = null
 var _stamina_fill: ColorRect = null
 var _health_label: Label = null
 var _quest_label: Label = null
+var _bag_label: Label = null
 var _toast_label: Label = null
 var _dialogue_panel: PanelContainer = null
 var _dialogue_speaker: Label = null
@@ -43,6 +44,16 @@ func _ready() -> void:
 	_quest_label.size = Vector2(340, 220)
 	_quest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(_quest_label)
+
+	# What the player is carrying. The shards are the only reason `v02_shards` can finish,
+	# and a pickup that leaves no trace on screen is indistinguishable from one that failed.
+	_bag_label = _make_label("", 13)
+	_bag_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_bag_label.position = Vector2(-360, 244)
+	_bag_label.size = Vector2(340, 120)
+	_bag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_bag_label.add_theme_color_override("font_color", Color(0.78, 0.86, 0.78))
+	root.add_child(_bag_label)
 
 	# Toast, bottom centre.
 	_toast_label = _make_label("", 20)
@@ -120,8 +131,10 @@ func set_state(
 		toast: String,
 		speaker: String,
 		dialogue: String,
-		fps: int
+		fps: int,
+		bag_text: String = ""
 ) -> void:
+	_bag_label.text = bag_text
 	_health_label.text = "HP %d / %d" % [health, max_health]
 	var health_ratio: float = 0.0
 	if max_health > 0:

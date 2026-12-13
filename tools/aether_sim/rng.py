@@ -93,11 +93,25 @@ class PortableRng:
         """
         if stop <= 0:
             raise ValueError(f"randrange needs a positive bound, got {stop}")
-        limit = (1 << OUTPUT_BITS) - ((1 << OUTPUT_BITS) % stop)
+        # A bound wider than one word cannot be served by rejection sampling at all: when
+        # `stop > 2**15`, `2**15 % stop` is `2**15`, so `limit` comes out as **zero** and
+        # `word < limit` is never true - an infinite loop with no error and no output. A
+        # world-sized bound (`population.populate` asks for the full island width in
+        # milli-units) hits this on the first wanderer. Widening the draw keeps the
+        # distribution uniform and the sequence deterministic: the same seed still produces
+        # the same number in both implementations, it just takes more words to say a bigger
+        # number.
+        bits = OUTPUT_BITS
+        while (1 << bits) < stop:
+            bits += OUTPUT_BITS
+        span = 1 << bits
+        limit = span - (span % stop)
         while True:
-            word = self._word()
-            if word < limit:
-                return word % stop
+            value = 0
+            for _ in range(bits // OUTPUT_BITS):
+                value = (value << OUTPUT_BITS) | self._word()
+            if value < limit:
+                return value % stop
 
     def randint(self, low: int, high: int) -> int:
         """A uniform integer in ``[low, high]``, inclusive on both ends.

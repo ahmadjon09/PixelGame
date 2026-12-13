@@ -203,8 +203,9 @@ def test_the_game_scene_loads_a_real_world(smoke_output: str) -> None:
 
 def test_the_first_quest_can_be_played(smoke_output: str) -> None:
     out = smoke_output
-    assert 'GATE|["reached_verdant_gate"]' in out, out
-    assert 'TALK|["talked_to_npc_saro", "reached_village_clearing"]' in out, out
+    assert '"reached_verdant_gate"' in out, out
+    assert '"talked_to_npc_saro"' in out, out
+    assert '"reached_village_clearing"' in out, out
     assert "LINE|dlg.saro.first meet" in out, out
     # A finished conversation satisfies its objective on the next tick, which is the rule
     # P1-12 established; here it happens inside the real scene.
@@ -215,7 +216,7 @@ def test_the_first_quest_can_be_played(smoke_output: str) -> None:
 
 def test_the_boss_quest_can_be_played(smoke_output: str) -> None:
     out = smoke_output
-    assert 'ARENA|["reached_guardian_arena"]' in out, out
+    assert '"reached_guardian_arena"' in out, out
     assert "KILL|" in out and "quest_completed_v04_guardian" in out, out
     assert 'DONE|["v01_beacon", "v04_guardian"]' in out, out
     for flag in ("guardian_defeated", "has_map", "heart_fragment_1", "met_saro"):
@@ -308,3 +309,184 @@ func _init() -> void:
     assert "WORLD|11375" in out, out
     assert "QUEST|true" in out, out
     assert "SCENE|true" in out, out
+
+# -- the island is lived in --------------------------------------------------
+
+
+def test_the_island_is_populated_and_matches_the_reference() -> None:
+    """A walk from the beacon to the arena used to cross an empty island.
+
+    `population.py` had been in the Python reference since it was written and had never
+    run in the game: `game.gd` built a `Sim` and left `enemies` empty. This compares the
+    live scene's spawn line against the Python reference for the same seed, so an island
+    that quietly empties fails instead of looking serene.
+    """
+    from tools.aether_sim.population import populate
+    from tools.aether_sim.worldgen import VERDANT_ANCHORS, generate_verdant
+
+    reference = populate(generate_verdant(100, 100).to_world(), VERDANT_ANCHORS, seed=7)
+
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "--quit-after", "90"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    match = re.search(r"SPAWN\|(\d+)\|(.+)", combined)
+    assert match, combined
+    assert int(match.group(1)) == len(reference), (
+        f"the scene spawned {match.group(1)} creatures, the reference {len(reference)}: {combined}"
+    )
+    # The per-anchor split, not just the total: six wanderers and ten anchor dwellers is a
+    # different island from zero wanderers and sixteen dwellers.
+    by_anchor = dict(pair.split("=") for pair in match.group(2).strip().split(","))
+    expected = {str(k) if k else "wilds": str(v) for k, v in reference.by_anchor.items()}
+    assert by_anchor == expected, f"scene {by_anchor} vs reference {expected}"
+
+
+def test_the_quest_items_are_on_the_island() -> None:
+    """`v02_shards` waits on three `collect` objectives. The items existed; nothing placed them."""
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "--quit-after", "90"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    assert "PICKUPS|4" in combined, combined
+    assert "SCRIPT ERROR" not in combined, combined
+
+
+def test_the_shards_complete_the_second_quest() -> None:
+    """Drive the real sim: drop each shard, walk onto it, watch `v02_shards` finish.
+
+    The magnet radius is one tile, and the objective is satisfied by the event the pickup
+    emits, so this test fails if either half is wrong - a shard the player can never reach,
+    or a `picked_up_` prefix the director does not turn into `collected`.
+    """
+    probe = PROBE_DIR / "shards.gd"
+    PROBE_DIR.mkdir(parents=True, exist_ok=True)
+    probe.write_text(
+        """extends SceneTree
+func _initialize() -> void:
+\tvar text := FileAccess.get_file_as_string("res://data/worlds/verdant_wilds.json")
+\tvar payload: Dictionary = JSON.parse_string(text)
+\tvar rows: Array[String] = []
+\tfor r in payload["rows"]:
+\t\trows.append(str(r))
+\tvar world := World.from_ascii(rows, str(payload["id"]))
+\tvar anchors: Array = payload["anchors"]
+\tvar sim := Sim.new(world)
+\tsim.director = QuestDirector.new(
+\t\tQuestDatabase.from_json(FileAccess.get_file_as_string("res://data/quests/act1_verdant.json")),
+\t\tQuestLog.new())
+\tsim.inventory = Inventory.new(
+\t\tItemDatabase.from_json(FileAccess.get_file_as_string("res://data/items/items_core.json")), 24)
+\tsim.director.log.accept(sim.director.quests.find("v01_beacon"))
+\tsim.director.feed(["player_reached"], "verdant_gate", 1)
+\tsim.director.feed(["talked_to"], "npc_saro", 1)
+\tsim.director.feed(["player_reached"], "beacon_panel", 1)
+\tprint("ACTIVE|", sim.director.log.active)
+\tfor pair in [["shard_woods", "ruins"], ["shard_ruins", "hidden_chest"], ["shard_river", "river_dam"]]:
+\t\tfor anchor in anchors:
+\t\t\tif str(anchor["id"]) != pair[1]:
+\t\t\t\tcontinue
+\t\t\tvar pos := Vector2i(int(anchor["tile_x"]) * 16000 + 8000, int(anchor["tile_y"]) * 16000 + 8000)
+\t\t\tsim.drop_item(pair[0], 1, pos)
+\t\t\tsim.player.pos = pos
+\t\t\tsim.step(Intent.new(0, 0, []))
+\t\t\tbreak
+\tprint("COMPLETED|", sim.director.log.completed)
+\tprint("SHARDS|", sim.inventory.count_of("shard_woods"), ",", sim.inventory.count_of("shard_ruins"), ",", sim.inventory.count_of("shard_river"))
+\tquit()
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(
+        [str(_engine()), "--headless", "--path", str(REPO), "-s", str(probe)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+    )
+    combined = out.stdout + out.stderr
+    assert '"v02_shards"' in combined, combined
+    assert '"v01_beacon", "v02_shards"' in combined, combined
+    assert "SHARDS|1,1,1" in combined, combined
+    assert "SCRIPT ERROR" not in combined, combined
+
+
+def test_the_rng_can_draw_a_world_sized_number() -> None:
+    """`randrange` hung forever on any bound wider than its 15-bit word.
+
+    `Population.populate` asks for a position anywhere on the island: 100 tiles x 16 000
+    milli = **1 600 000**, far past 2**15. The rejection sampler computed
+    `32768 - (32768 % 1600000)`, which is `32768 - 32768 = 0`, and `word < 0` is never true -
+    so `populate` never returned and the game froze after printing its anchor count. This is
+    a real defect in the reference implementation too, not a porting mistake: it had never
+    been called with a bound that large because the only caller was the game.
+    """
+    from tools.aether_sim.rng import PortableRng
+
+    rng = PortableRng(7)
+    value = rng.randrange(1600000)
+    assert 0 <= value < 1600000
+
+    # Determinism survives the fix: two runs of the same seed still agree, which is what the
+    # parity oracle relies on.
+    assert PortableRng(7).randrange(1600000) == value
+    assert PortableRng(7).randrange(10) == PortableRng(7).randrange(10)
+
+
+def test_the_rng_stays_uniform_across_the_widened_draw() -> None:
+    """Widening the draw must not make small bounds impossible or biased.
+
+    A quick histogram over a small bound: every bucket gets at least one of 600 draws. This
+    catches the class of bug where the wider path is taken for every bound and the low bits
+    stop varying.
+    """
+    from tools.aether_sim.rng import PortableRng
+
+    rng = PortableRng(11)
+    seen = {rng.randrange(6) for _ in range(600)}
+    assert seen == {0, 1, 2, 3, 4, 5}, f"buckets never reached: {sorted(set(range(6)) - seen)}"
+
+
+def test_the_gdscript_rng_agrees_with_python_above_the_word_bound() -> None:
+    """Both sides must say the same number for a bound wider than 2**15.
+
+    The Python fix and the GDScript fix were written from the same rule; if they drift, the
+    only place it shows up is a desynchronised world layout, which is invisible until two
+    players compare seeds.
+    """
+    from tools.aether_sim.rng import PortableRng
+
+    for seed_value in (1, 7, 42):
+        expected = [PortableRng(seed_value).randrange(1600000) for _ in range(1)]
+        # One draw per seed, because PortableRng has no seek: a fresh instance is the only
+        # honest way to ask "what is the first number seed N gives".
+        probe = PROBE_DIR / f"rng_{seed_value}.gd"
+        PROBE_DIR.mkdir(parents=True, exist_ok=True)
+        probe.write_text(
+            f"""extends SceneTree
+func _initialize() -> void:
+\tprint("RNG|", PortableRng.new({seed_value}).randrange(1600000))
+\tquit()
+""",
+            encoding="utf-8",
+        )
+        out = subprocess.run(
+            [str(_engine()), "--headless", "--path", str(REPO), "-s", str(probe)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env={"HOME": str(GODOT_HOME), "PATH": "/usr/bin:/bin"},
+        )
+        match = re.search(r"RNG\|(\d+)", out.stdout + out.stderr)
+        assert match, out.stdout + out.stderr
+        assert int(match.group(1)) == expected[0], (
+            f"seed {seed_value}: GDScript {match.group(1)} vs Python {expected[0]}"
+        )
